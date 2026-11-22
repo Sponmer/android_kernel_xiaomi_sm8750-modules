@@ -2364,27 +2364,27 @@ def _define_module_for_target_variant_chipset(target, variant, chipset):
         },
     ]
 
+    # Sun builds its kernel from the Qualcomm tree; probe the same sources.
+    feature_source_package = "//kernel/xiaomi/sm8750" if target == "sun" else "//common"
     cmd = 'touch "$@"\n'
+    grep_srcs = []
     for feature_grep in feature_grep_map:
+        source = "{}:{}".format(feature_source_package, feature_grep["file"])
+        grep_srcs.append(source)
         cmd += """
-          if grep -qF "{pattern}" $(location //common:{file}); then
+          if grep -qF "{pattern}" $(location {source}); then
             echo "#define {flag} (1)" >> "$@"
           fi
         """.format(
             pattern = feature_grep["pattern"],
-            file = feature_grep["file"],
+            source = source,
             flag = feature_grep["flag"],
         )
 
-    grepSrcFiles = []
-    for e in feature_grep_map:
-        grepSrcFiles.append("//common:{}".format(e["file"]))
-
-    depsetSrc = depset(grepSrcFiles)
     native.genrule(
         name = "{}_grep_defines".format(tvc),
         outs = ["configs/grep_defines_{}.h".format(tvc)],
-        srcs = depsetSrc.to_list(),
+        srcs = depset(grep_srcs).to_list(),
         cmd = cmd,
     )
 
