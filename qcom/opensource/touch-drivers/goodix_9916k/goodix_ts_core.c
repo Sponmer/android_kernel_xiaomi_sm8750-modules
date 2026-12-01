@@ -852,13 +852,13 @@ static ssize_t goodix_ts_debug_log_store(struct device *dev,
 
 static void set_touch_mode(int mode, int value)
 {
-	int touch_mode[Touch_Mode_NUM];
-	long update_mode_mask = 0;
-	if (mode < 0 || mode >= Touch_Mode_NUM || value < 0)
+	int touch_mode[Touch_Mode_NUM] = {};
+
+	if (mode < 0 || mode >= min(Touch_Mode_NUM, BITS_PER_LONG) || value < 0)
 		return;
+
 	touch_mode[mode] = value;
-	update_mode_mask |= 1 << mode;
-	driver_update_touch_mode(TOUCH_ID, touch_mode, update_mode_mask);
+	driver_update_touch_mode(TOUCH_ID, touch_mode, BIT(mode));
 }
 
 /* double tap gesture show */

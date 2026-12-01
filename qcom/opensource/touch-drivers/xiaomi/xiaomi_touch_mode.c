@@ -69,8 +69,8 @@ void driver_update_touch_mode(s8 touch_id, int _touch_mode[Touch_Mode_NUM], long
 		return;
 	}
 
-	for (i = 0; i < Touch_Mode_NUM; i++) {
-		if (update_mode_mask & (1 << i)) {
+	for (i = 0; i < min(Touch_Mode_NUM, BITS_PER_LONG); i++) {
+		if (update_mode_mask & BIT(i)) {
 			touch_mode[touch_id][i][SET_CUR_VALUE] = _touch_mode[i];
 			if (i > Touch_Panel_Orientation) {
 				touch_mode[touch_id][i][GET_CUR_VALUE] = _touch_mode[i];
