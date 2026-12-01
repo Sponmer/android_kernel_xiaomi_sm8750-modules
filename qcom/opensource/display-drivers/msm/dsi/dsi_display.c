@@ -310,11 +310,15 @@ int dsi_display_set_backlight(struct drm_connector *connector,
 #ifdef MI_DISPLAY_MODIFY
 	if (mi_get_panel_id_by_dsi_panel(dsi_display->panel) != O1_PANEL_PB) {
 		mutex_lock(&panel->mi_cfg.doze_lock);
-		if (panel->mi_cfg.sf_set_doze_brightness &&
+		if ((panel->mi_cfg.skip_backlight_in_doze || panel->mi_cfg.sf_set_doze_brightness) &&
 			!panel->mi_cfg.fullscreen_aod_status &&
 			(dsi_display->panel->power_mode == SDE_MODE_DPMS_LP1 ||
 			dsi_display->panel->power_mode == SDE_MODE_DPMS_LP2)) {
 			panel->mi_cfg.last_bl_level = bl_lvl;
+			if (panel->mi_cfg.skip_backlight_in_doze) {
+				mutex_unlock(&panel->mi_cfg.doze_lock);
+				return 0;
+			}
 			if (panel->mi_cfg.fp_unlock_success == true || bl_lvl == 0) {
 				DSI_INFO("fp_unlock_success or set bl 0 in doze,skip set backlight");
 				mutex_unlock(&panel->mi_cfg.doze_lock);

@@ -195,6 +195,7 @@ struct mi_dsi_panel_cfg {
 	int doze_lbm_dbv_level;
 	bool aod_status;
 	bool sf_set_doze_brightness;
+	bool skip_backlight_in_doze;
 	bool panel_forbid_fps_switch_in_aod;
 
 	/* DDIC round corner */

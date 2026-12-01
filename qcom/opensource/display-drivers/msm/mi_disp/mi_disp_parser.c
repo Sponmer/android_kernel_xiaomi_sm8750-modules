@@ -253,6 +253,7 @@ static int mi_dsi_panel_parse_backlight_config(struct dsi_panel *panel)
 	if (mi_cfg->disable_ic_dimming) {
 		DISP_DEBUG("disable_ic_dimming\n");
 	}
+	mi_cfg->skip_backlight_in_doze = utils->read_bool(utils->data, "mi,skip-backlight-in-doze");
 	mi_cfg->sf_set_doze_brightness = utils->read_bool(utils->data, "mi,sf-set-doze-brightness");
 	if (mi_cfg->sf_set_doze_brightness) {
 		DISP_DEBUG("sf set doze brightness\n");
