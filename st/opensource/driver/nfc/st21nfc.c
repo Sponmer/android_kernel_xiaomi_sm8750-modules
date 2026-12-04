@@ -468,6 +468,7 @@ static ssize_t st21nfc_dev_read(struct file *filp, char __user *buf,
 	int ret;
 #ifdef ST54J_PWRSTATS
 	int idle = 0;
+	int read_size;
 #endif // ST54J_PWRSTATS
 
 	if (count == 0)
@@ -479,26 +480,27 @@ static ssize_t st21nfc_dev_read(struct file *filp, char __user *buf,
 	if (enable_debug_log)
 		pr_debug("%s : reading %zu bytes.\n", __func__, count);
 
+	mutex_lock(&st21nfc_dev->read_mutex);
+
 	if (gpiod_get_value(st21nfc_dev->gpiod_irq) == 0) {
 		pr_info("%s : read called but no IRQ.\n", __func__);
 		memset(st21nfc_dev->buffer, 0x7E, count);
 		if (copy_to_user(buf, st21nfc_dev->buffer, count)) {
 			pr_warn("%s : failed to copy to user space\n",
 				__func__);
-			return -EFAULT;
+			ret = -EFAULT;
+			goto out_unlock;
 		}
-		return count;
+		ret = count;
+		goto out_unlock;
 	}
-
-	mutex_lock(&st21nfc_dev->read_mutex);
 
 	/* Read data */
 	ret = i2c_master_recv(st21nfc_dev->client, st21nfc_dev->buffer, count);
 #ifdef ST54J_PWRSTATS
 	if (ret < 0) {
-		pr_err("%s: i2c_master_recv returned %d\n", __func__, ret);
-		mutex_unlock(&st21nfc_dev->read_mutex);
-		return ret;
+		pr_info("%s: i2c_master_recv returned %d\n", __func__, ret);
+		goto out_unlock;
 	}
 	if (st21nfc_dev->r_state_current == ST21NFC_HEADER) {
 		/* Counting idle index */
@@ -508,31 +510,30 @@ static ssize_t st21nfc_dev_read(struct file *filp, char __user *buf,
 			;
 
 		if (idle > 0 && idle < HEADER_LENGTH) {
+			read_size = ret - idle;
 			memmove(st21nfc_dev->buffer, st21nfc_dev->buffer + idle,
-				ret - idle);
+				read_size);
 			ret = i2c_master_recv(st21nfc_dev->client,
 					      st21nfc_dev->buffer + ret - idle,
 					      idle);
 			if (ret < 0) {
-				pr_err("%s: i2c_master_recv returned %d\n",
-				       __func__, ret);
-				mutex_unlock(&st21nfc_dev->read_mutex);
-				return ret;
+				pr_info("%s: i2c_master_recv returned %d\n",
+					__func__, ret);
+				goto out_unlock;
 			}
-			ret = count;
+			ret += read_size;
 		}
 	}
 #endif // ST54J_PWRSTATS
-	mutex_unlock(&st21nfc_dev->read_mutex);
-
 	if (ret < 0) {
-		pr_err("%s: i2c_master_recv returned %d\n", __func__, ret);
-		return ret;
+		pr_info("%s: i2c_master_recv returned %d\n", __func__, ret);
+		goto out_unlock;
 	}
 	if (ret > count) {
 		pr_err("%s: received too many bytes from i2c (%d)\n", __func__,
 		       ret);
-		return -EIO;
+		ret = -EIO;
+		goto out_unlock;
 	}
 
 #ifdef ST54J_PWRSTATS
@@ -541,6 +542,7 @@ static ssize_t st21nfc_dev_read(struct file *filp, char __user *buf,
 					   ret);
 		/* change state only if a payload is detected, i.e. size > 0*/
 		if ((st21nfc_dev->r_state_current == ST21NFC_HEADER) &&
+		    ret >= HEADER_LENGTH &&
 		    (st21nfc_dev->buffer[2] > 0)) {
 			st21nfc_dev->r_state_current = ST21NFC_PAYLOAD;
 			if (enable_debug_log)
@@ -557,9 +559,12 @@ static ssize_t st21nfc_dev_read(struct file *filp, char __user *buf,
 
 	if (copy_to_user(buf, st21nfc_dev->buffer, ret)) {
 		pr_warn("%s : failed to copy to user space\n", __func__);
-		return -EFAULT;
+		ret = -EFAULT;
+		goto out_unlock;
 	}
 
+out_unlock:
+	mutex_unlock(&st21nfc_dev->read_mutex);
 	return ret;
 }
 
@@ -588,7 +593,7 @@ static ssize_t st21nfc_dev_write(struct file *filp, const char __user *buf,
 	/* Write data */
 	ret = i2c_master_send(st21nfc_dev->client, tmp, count);
 	if (ret != count) {
-		pr_err("%s : i2c_master_send returned %d\n", __func__, ret);
+		pr_info("%s : i2c_master_send returned %d\n", __func__, ret);
 		ret = -EIO;
 	}
 	kfree(tmp);
@@ -605,12 +610,14 @@ static int st21nfc_dev_open(struct inode *inode, struct file *filp)
 	if (enable_debug_log)
 		pr_info("%s:%d dev_open", __FILE__, __LINE__);
 
+	mutex_lock(&st21nfc_dev->read_mutex);
 	if (st21nfc_dev->device_open) {
 		ret = -EBUSY;
 		pr_err("%s : device already opened ret= %d\n", __func__, ret);
 	} else {
 		st21nfc_dev->device_open = true;
 	}
+	mutex_unlock(&st21nfc_dev->read_mutex);
 	return ret;
 }
 
@@ -627,7 +634,9 @@ static int st21nfc_release(struct inode *inode, struct file *file)
 		st21nfc_dev->irq_is_attached = false;
 	}
 
+	mutex_lock(&st21nfc_dev->read_mutex);
 	st21nfc_dev->device_open = false;
+	mutex_unlock(&st21nfc_dev->read_mutex);
 	if (enable_debug_log)
 		pr_debug("%s : device_open  = false\n", __func__);
 

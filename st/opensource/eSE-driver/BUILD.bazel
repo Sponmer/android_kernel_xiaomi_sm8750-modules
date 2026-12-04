@@ -1,3 +1,5 @@
+package(default_visibility = ["//kernel/xiaomi/sm8750:__pkg__"])
+
 load(":define_modules.bzl", "define_modules")
 
 define_modules("pineapple", "consolidate")

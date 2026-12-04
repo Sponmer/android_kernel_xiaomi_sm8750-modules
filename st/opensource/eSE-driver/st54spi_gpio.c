@@ -32,6 +32,10 @@
 #include <linux/cdev.h>
 #include <linux/types.h>
 #include <linux/delay.h>
+#include <linux/mutex.h>
+#include <linux/string.h>
+
+#include "hwid.h"
 
 /* Flag ESE_CONF_GPIO_OPEN_RELEASE is to configure nRESET GPIO in
    open function and freeing GPIO in release function */
@@ -53,7 +57,54 @@ struct st54spi_gpio_device {
 	struct spi_device *spi_dev;
 	/* GPIO for st54spi Reset pin (output) */
 	int gpiod_reset;
+	int power_count;
+	struct mutex lock;
 };
+
+static bool st54spi_uses_counted_power(void)
+{
+	const char *product = IS_ENABLED(CONFIG_MI_HARDWARE_ID) ?
+			      product_name_get() : NULL;
+
+	return product && strcmp(product, "xuanyuan") == 0;
+}
+
+/*
+ * Synchronize reset GPIO transitions: xuanyuan refcounts power state while
+ * other ST54SE boards only allow driving the reset pin high from userspace.
+ */
+static void st54spi_set_power_gpio(struct st54spi_gpio_device *dev,
+				   unsigned long arg)
+{
+	if (!st54spi_uses_counted_power()) {
+		if (arg == 1)
+			gpio_set_value(dev->gpiod_reset, 1);
+		return;
+	}
+
+	pr_debug("%s: original power count = %d\n", __func__, dev->power_count);
+	if (arg == 0) {
+		if (dev->power_count > 0)
+			dev->power_count--;
+	} else {
+		dev->power_count++;
+	}
+	pr_debug("%s: updated power count = %d\n", __func__, dev->power_count);
+
+	if (arg == 0 && dev->power_count > 0) {
+		pr_debug("%s: skip GPIO low, power count = %d\n",
+			 __func__, dev->power_count);
+		return;
+	}
+
+	pr_debug("%s: GPIO setting for power count = %d\n",
+		 __func__, dev->power_count);
+	gpio_set_value(dev->gpiod_reset, arg);
+	if (arg == 0)
+		usleep_range(3000, 3001);
+	else
+		usleep_range(10000, 10001);
+}
 
 /** @brief   IOCTL function  to be used to set or get data from upper layer.
  *
@@ -75,14 +126,15 @@ long st54spi_gpio_dev_ioctl(struct file *pfile, unsigned int cmd, unsigned long 
 
 	switch (cmd) {
 	case ST54SPI_GET_GPIO:
+		mutex_lock(&st54spi_gpio_dev->lock);
 		ret = gpio_get_value(st54spi_gpio_dev->gpiod_reset);
+		mutex_unlock(&st54spi_gpio_dev->lock);
 		break;
 	case ST54SPI_SET_GPIO:
 		if ((arg == 0) || (arg == 1)) {
-			gpio_set_value(st54spi_gpio_dev->gpiod_reset, arg);
-			if (arg == 0) {
-				usleep_range(3000, 3001);
-				}
+			mutex_lock(&st54spi_gpio_dev->lock);
+			st54spi_set_power_gpio(st54spi_gpio_dev, arg);
+			mutex_unlock(&st54spi_gpio_dev->lock);
 		} else {
 			pr_err("%s bad arg %lu\n", __func__, arg);
 			ret = -ENOIOCTLCMD;
@@ -171,6 +223,9 @@ static int st54spi_gpio_probe(struct platform_device *pdev)
 	st54spi_gpio_dev = devm_kzalloc(dev, sizeof(*st54spi_gpio_dev), GFP_KERNEL);
 	if (!st54spi_gpio_dev)
 		return -ENOMEM;
+
+	mutex_init(&st54spi_gpio_dev->lock);
+	st54spi_gpio_dev->power_count = 0;
 
 	/* Create device node */
 	rc = alloc_chrdev_region(&st54spi_gpio_dev->st54spi_gpio_dev_t, 0, 1, "st54spi_gpio");
@@ -269,12 +324,13 @@ static void st54spi_gpio_remove(struct platform_device *pdev)
 	unregister_chrdev_region(st54spi_gpio_dev->st54spi_gpio_dev_t, 1);
 	class_destroy(st54spi_gpio_dev->class);
 	cdev_del(&st54spi_gpio_dev->c_dev);
-	devm_kfree(dev, st54spi_gpio_dev);
-	dev_set_drvdata(dev, NULL);
 #ifdef ESE_CONF_GPIO_PROBE_REMOVE
 	if (gpio_is_valid(st54spi_gpio_dev->gpiod_reset))
 		gpio_free(st54spi_gpio_dev->gpiod_reset);
 #endif
+	mutex_destroy(&st54spi_gpio_dev->lock);
+	devm_kfree(dev, st54spi_gpio_dev);
+	dev_set_drvdata(dev, NULL);
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0))
 	return 0;

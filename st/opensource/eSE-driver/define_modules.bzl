@@ -10,8 +10,11 @@ def define_modules(target, variant):
         out = "stm_st54se_gpio.ko",
         srcs = ["st54spi_gpio.c"],
         includes = [".", "linux"],
-        deps = ["//msm-kernel:all_headers"],
-        kernel_build = "//msm-kernel:{}".format(tv),
+        deps = [
+            "//kernel/xiaomi/sm8750:all_headers",
+            "//kernel/xiaomi/sm8750:hwid_headers",
+        ],
+        kernel_build = "//kernel/xiaomi/sm8750:{}".format(tv),
         visibility = ["//visibility:public"]
     )
 

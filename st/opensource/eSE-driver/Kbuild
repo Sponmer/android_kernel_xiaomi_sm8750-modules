@@ -1,3 +1,5 @@
+LINUXINCLUDE += -I$(srctree)/drivers/misc/hwid
+
 obj-m += stm_st54se_gpio.o
 
 ccflags-y := $(call cc-option,-Wno-misleading-indentation)
