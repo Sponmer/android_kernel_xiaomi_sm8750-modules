@@ -1,6 +1,9 @@
 load(":display_driver_build.bzl", "display_module_entry")
 
-display_driver_modules = display_module_entry([":display_drivers_headers"])
+display_driver_modules = display_module_entry([
+    ":display_drivers_headers",
+    "//vendor/qcom/kernel:hwid_headers",
+])
 module_entry = display_driver_modules.register
 
 #---------- MSM-DRM MODULE -------------------------
@@ -183,6 +186,24 @@ module_entry(
             "msm/msm_gem_vma.c",
             "msm/msm_smmu.c",
             "msm/msm_prop.c",
+         ],
+         "MI_DISPLAY_MODIFY" : [
+            "msm/mi_disp/mi_disp_core.c",
+            "msm/mi_disp/mi_disp_feature.c",
+            "msm/mi_disp/mi_disp_sysfs.c",
+            "msm/mi_disp/mi_disp_file.c",
+            "msm/mi_disp/mi_disp_procfs.c",
+            "msm/mi_disp/mi_disp_debugfs.c",
+            "msm/mi_disp/mi_disp_log.c",
+            "msm/mi_disp/mi_disp_flatmode.c",
+            "msm/mi_disp/mi_disp_lhbm.c",
+            "msm/mi_disp/mi_disp_parser.c",
+            "msm/mi_disp/mi_dsi_display.c",
+            "msm/mi_disp/mi_dsi_panel.c",
+            "msm/mi_disp/mi_sde_encoder.c",
+            "msm/mi_disp/mi_sde_connector.c",
+            "msm/mi_disp/mi_disp_print.c",
+            "msm/mi_disp/mi_backlight_ktz8866.c",
          ],
          "CONFIG_MSM_SDE_ROTATOR":{
             True: [

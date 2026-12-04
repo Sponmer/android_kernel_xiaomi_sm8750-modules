@@ -74,14 +74,20 @@ def display_module_entry(hdrs = []):
         module_map = module_map
     )
 
-def define_target_variant_modules(target, variant, registry, modules, config_options = []):
-    kernel_build = "{}_{}".format(target, variant)
-    kernel_build_label = "//vendor/qcom/kernel:{}".format(kernel_build)
+def define_target_variant_modules(target, variant, registry, modules, config_options = [], device = None, override_hdrs = None):
+    if not device:
+        kernel_build = "{}_{}".format(target, variant)
+    else:
+        kernel_build = "{}_{}".format(device, variant)
+    kernel_build_label = "//vendor/qcom/kernel:{}".format("{}_{}".format(target, variant))
     modules = [registry.get(module_name) for module_name in modules]
     options = _get_kernel_build_options(modules, config_options)
     build_print = lambda message : print("{}: {}".format(kernel_build, message))
-    formatter = lambda s : s.replace("%b", kernel_build).replace("%t", target)
-    headers = ["//vendor/qcom/kernel:all_headers"] + registry.hdrs
+    formatter = lambda s : s.replace("%b", "{}_{}".format(target, variant)).replace("%t", target)
+    if override_hdrs:
+        headers = ["//vendor/qcom/kernel:all_headers"] + override_hdrs
+    else:
+        headers = ["//vendor/qcom/kernel:all_headers"] + registry.hdrs
     all_module_rules = []
 
     for module in modules:

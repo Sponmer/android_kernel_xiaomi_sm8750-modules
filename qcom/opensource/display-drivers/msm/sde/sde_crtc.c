@@ -849,6 +849,9 @@ static void sde_crtc_destroy(struct drm_crtc *crtc)
 
 	drm_crtc_cleanup(crtc);
 	mutex_destroy(&sde_crtc->crtc_lock);
+#ifdef MI_DISPLAY_MODIFY
+	mutex_destroy(&sde_crtc->crtc_cesta_client_lock);
+#endif
 	kfree(sde_crtc);
 }
 
@@ -4002,8 +4005,10 @@ static int _sde_crtc_check_dest_scaler_cfg(struct drm_crtc *crtc,
 
 	c_conn_state = _sde_crtc_get_sde_connector_state(crtc, crtc_state->state);
 
-	if (c_conn_state == NULL)
+	if (c_conn_state == NULL) {
+		SDE_ERROR("Qcom_debug: c_conn_state is null !\n");
 		return -EINVAL;
+	}
 
 	if (c_conn_state->rois.num_rects || cstate->user_roi_list.num_rects) {
 		sde_kms_rect_merge_rectangles(&c_conn_state->rois, &conn_roi);
@@ -4177,8 +4182,10 @@ static int _sde_crtc_check_dest_scaler_data(struct drm_crtc *crtc,
 	u32 num_ds_enable = 0, hdisplay = 0;
 	u32 num_mixers, max_in_width = 0, max_out_width = 0;
 
-	if (!crtc || !state)
+	if (!crtc || !state) {
+		SDE_ERROR("Qcom_debug: crtc or state is null !\n");
 		return -EINVAL;
+	}
 
 	sde_crtc = to_sde_crtc(crtc);
 	cstate = to_sde_crtc_state(state);
@@ -5403,7 +5410,6 @@ void sde_crtc_commit_kickoff(struct drm_crtc *crtc,
 	enum sde_crtc_idle_pc_state idle_pc_state;
 	struct sde_encoder_kickoff_params params = { 0 };
 	bool is_vid = false;
-
 	if (!crtc) {
 		SDE_ERROR("invalid argument\n");
 		return;
@@ -5894,8 +5900,8 @@ static void _sde_crtc_reset(struct drm_crtc *crtc)
 	/* mark mixer cfgs dirty before wiping them */
 	sde_crtc_clear_cached_mixer_cfg(crtc);
 
-	memset(sde_crtc->mixers, 0, sizeof(sde_crtc->mixers));
 	sde_crtc->num_mixers = 0;
+	memset(sde_crtc->mixers, 0, sizeof(sde_crtc->mixers));
 	sde_crtc->mixers_swapped = false;
 
 	/* disable clk & bw control until clk & bw properties are set */
@@ -6001,8 +6007,13 @@ static void sde_crtc_disable(struct drm_crtc *crtc)
 	/* avoid clk/bw downvote if cont-splash is enabled */
 	if (!in_cont_splash && !sde_crtc->cesta_client)
 		sde_core_perf_crtc_update(crtc, SDE_PERF_DISABLE_COMMIT);
-
+#ifdef MI_DISPLAY_MODIFY
+	mutex_lock(&sde_crtc->crtc_cesta_client_lock);
+#endif
 	sde_crtc->cesta_client = NULL;
+#ifdef MI_DISPLAY_MODIFY
+	mutex_unlock(&sde_crtc->crtc_cesta_client_lock);
+#endif
 
 	drm_for_each_encoder_mask(encoder, crtc->dev,
 			crtc->state->encoder_mask) {
@@ -8894,6 +8905,9 @@ struct drm_crtc *sde_crtc_init(struct drm_device *dev, struct drm_plane *plane)
 	crtc->dev = dev;
 
 	mutex_init(&sde_crtc->crtc_lock);
+#ifdef MI_DISPLAY_MODIFY
+	mutex_init(&sde_crtc->crtc_cesta_client_lock);
+#endif
 	spin_lock_init(&sde_crtc->spin_lock);
 	spin_lock_init(&sde_crtc->event_spin_lock);
 	atomic_set(&sde_crtc->frame_pending, 0);
