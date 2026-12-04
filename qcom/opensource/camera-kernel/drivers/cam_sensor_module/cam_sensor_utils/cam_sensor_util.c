@@ -1103,10 +1103,12 @@ int32_t cam_sensor_i2c_read_write_ois_data(
 	uint32_t                  buff_length = 0;
 	uint32_t                  read_length = 0;
 	uint32_t                  last_read_buff_size = 0;
+	uint32_t                  i = 0, size = 0;
 
 	list_for_each_entry(i2c_list,
 		&(i2c_settings->list_head), list) {
-		if (i2c_list->op_code != CAM_SENSOR_I2C_WRITE_RANDOM){
+		if ((i2c_list->op_code == CAM_SENSOR_I2C_READ_RANDOM) ||
+			(i2c_list->op_code == CAM_SENSOR_I2C_READ_SEQ)) {
 			read_buff = i2c_list->i2c_settings.read_buff;
 			buff_length = i2c_list->i2c_settings.read_buff_len;
 			if ((read_buff == NULL) || (buff_length == 0)) {
@@ -1182,6 +1184,27 @@ int32_t cam_sensor_i2c_read_write_ois_data(
 				CAM_ERR(CAM_SENSOR, "write failed rc %d",
 					rc);
 				return rc;
+			}
+		} else if (i2c_list->op_code == CAM_SENSOR_I2C_POLL) {
+			size = i2c_list->i2c_settings.size;
+			for (i = 0; i < size; i++) {
+				rc = camera_io_dev_poll(
+					io_master_info,
+					i2c_list->i2c_settings.reg_setting[i].reg_addr,
+					i2c_list->i2c_settings.reg_setting[i].reg_data,
+					i2c_list->i2c_settings.reg_setting[i].data_mask,
+					i2c_list->i2c_settings.addr_type,
+					i2c_list->i2c_settings.data_type,
+					i2c_list->i2c_settings.reg_setting[i].delay);
+				if (rc < 0) {
+					CAM_ERR(CAM_SENSOR_UTIL, "i2c poll Fail: %d", rc);
+					return rc;
+				} else if (rc == I2C_COMPARE_MISMATCH) {
+					rc = 0; //xiaomi add
+					CAM_WARN(CAM_OIS, "i2c poll mismatch");
+				} else if (rc == I2C_COMPARE_MATCH) {
+					CAM_INFO(CAM_OIS, "i2c poll match");
+				}
 			}
 		}
 		last_read_buff_size = read_length;

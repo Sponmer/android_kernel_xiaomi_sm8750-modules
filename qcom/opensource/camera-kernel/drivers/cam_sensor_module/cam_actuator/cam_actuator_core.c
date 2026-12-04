@@ -940,7 +940,7 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 			goto end;
 		}
 
-		rc = cam_sensor_i2c_read_data(
+		rc = cam_sensor_i2c_read_write_ois_data(
 			&i2c_read_settings,
 			&a_ctrl->io_master_info);
 		if (rc < 0) {

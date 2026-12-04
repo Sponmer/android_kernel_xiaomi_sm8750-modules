@@ -646,10 +646,15 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 				&i2c_data->deferred_frame_update[csl_packet->header.request_id %
 					MAX_PER_FRAME_ARRAY];
 
-			if (i2c_reg_settings_deferred->is_settings_valid)
+			if (i2c_reg_settings_deferred->is_settings_valid) {
+				i2c_reg_settings_deferred->request_id = 0;
+				rc = delete_request(i2c_reg_settings_deferred);
+				if (rc < 0)
+					CAM_ERR(CAM_SENSOR, "Delete request rc:%d", rc);
 				CAM_WARN(CAM_SENSOR,
 					"Sensor[%s] receiving duplicate deferred meta settings for req: %llu",
 					s_ctrl->sensor_name, csl_packet->header.request_id);
+			}
 
 			i2c_reg_settings_deferred->request_id = csl_packet->header.request_id;
 			rc = cam_sensor_i2c_command_parser(&s_ctrl->io_master_info,
@@ -886,6 +891,7 @@ int32_t cam_sensor_update_slave_info(void *probe_info,
 		s_ctrl->pipeline_delay =
 			sensor_probe_info->reserved;
 		s_ctrl->modeswitch_delay = 0;
+		s_ctrl->vc_switch_delay = 0;
 
 		s_ctrl->sensor_probe_addr_type = sensor_probe_info->addr_type;
 		s_ctrl->sensor_probe_data_type = sensor_probe_info->data_type;
@@ -914,6 +920,8 @@ int32_t cam_sensor_update_slave_info(void *probe_info,
 
 		s_ctrl->probe_sensor_slave_addr =
 			sensor_probe_info_v2->reserved[0];
+		s_ctrl->vc_switch_delay = (sensor_probe_info_v2->reserved[1] &
+			CAM_SENSOR_PIPELINE_DELAY_MASK);
 		memcpy(s_ctrl->io_master_info.sensor_name, sensor_probe_info_v2->sensor_name,
 			CAM_SENSOR_NAME_MAX_SIZE-1);
 	}
@@ -2189,12 +2197,10 @@ int cam_sensor_power_down(struct cam_sensor_ctrl_t *s_ctrl)
 			s_ctrl->sensordata->subdev_id[SUB_MODULE_CSIPHY]);
 		rc = cam_sensor_util_aon_ops(false,
 			s_ctrl->sensordata->subdev_id[SUB_MODULE_CSIPHY]);
-		if (rc) {
-			CAM_ERR(CAM_SENSOR,
+		if (rc)
+			CAM_WARN(CAM_SENSOR,
 				"AON FW access operation is not successful rc: %d",
 				rc);
-			return rc;
-		}
 	}
 
 	if (s_ctrl->bob_pwm_switch) {

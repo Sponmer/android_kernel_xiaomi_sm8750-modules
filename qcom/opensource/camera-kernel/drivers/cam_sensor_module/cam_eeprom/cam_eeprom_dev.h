@@ -60,6 +60,7 @@ struct cam_eeprom_map_t {
 	uint32_t data;
 	uint32_t data_type;
 	uint32_t delay;
+	uint32_t delay_type; /* xiaomi add */
 };
 
 /**

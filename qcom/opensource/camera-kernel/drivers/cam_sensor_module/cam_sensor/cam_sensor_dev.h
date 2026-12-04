@@ -168,6 +168,7 @@ struct cam_sensor_ctrl_t {
 
 	/* xiaomi add for cci debug start */
 	void                          *cci_debug;
+	uint16_t                       vc_switch_delay;
 	/* xiaomi add for cci debug end */
 
 };
