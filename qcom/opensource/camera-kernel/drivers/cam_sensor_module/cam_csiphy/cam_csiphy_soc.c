@@ -426,6 +426,30 @@ int32_t cam_csiphy_parse_dt_info(struct platform_device *pdev,
 		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
 		csiphy_dev->is_divisor_32_comp = true;
 		csiphy_dev->clk_lane = 0;
+	} else if(of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.3.0-o1")){
+		// XIAOMI ADD: FeatureAutoEQ
+		strncpy(csiphy_dev->phy_dts_name, "qcom,csiphy-v2.3.0-o1", strlen("qcom,csiphy-v2.3.0-o1"));
+		// END: FeatureAutoEQ
+		csiphy_dev->ctrl_reg = &ctrl_reg_2_3_0_o1;
+		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
+		csiphy_dev->is_divisor_32_comp = true;
+		csiphy_dev->clk_lane = 0;
+	} else if(of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.3.0-p11")){
+		// XIAOMI ADD: FeatureAutoEQ
+		strncpy(csiphy_dev->phy_dts_name, "qcom,csiphy-v2.3.0-p11", strlen("qcom,csiphy-v2.3.0-p11"));
+		// END: FeatureAutoEQ
+		csiphy_dev->ctrl_reg = &ctrl_reg_2_3_0_p11;
+		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
+		csiphy_dev->is_divisor_32_comp = true;
+		csiphy_dev->clk_lane = 0;
+	} else if(of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.3.0-1")){
+		// XIAOMI ADD: FeatureAutoEQ
+		strncpy(csiphy_dev->phy_dts_name, "qcom,csiphy-v2.3.0-1", strlen("qcom,csiphy-v2.3.0-1"));
+		// END: FeatureAutoEQ
+		csiphy_dev->ctrl_reg = &ctrl_reg_2_3_0_1;
+		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
+		csiphy_dev->is_divisor_32_comp = true;
+		csiphy_dev->clk_lane = 0;
 	} else {
 	/* xiaomi add cphy reg - end   */
 		CAM_ERR(CAM_CSIPHY, "invalid hw version : 0x%x",
