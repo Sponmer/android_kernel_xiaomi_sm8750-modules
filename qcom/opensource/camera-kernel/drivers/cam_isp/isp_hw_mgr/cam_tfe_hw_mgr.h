@@ -140,7 +140,6 @@ struct cam_tfe_cmd_buf_desc_addr_len {
  * @bw_config_version          BW Config version
  * @tfe_bus_comp_grp          pointer to tfe comp group info
  * @cdm_userdata               CDM user data
- * @skip_reg_dump_buf_put     Set if put_cpu_buf for reg dump buf is already called
  */
 struct cam_tfe_hw_mgr_ctx {
 	struct list_head                list;
@@ -187,7 +186,6 @@ struct cam_tfe_hw_mgr_ctx {
 	uint32_t                        bw_config_version;
 	struct cam_tfe_hw_comp_record  *tfe_bus_comp_grp;
 	struct cam_tfe_cdm_user_data    cdm_userdata;
-	bool                            skip_reg_dump_buf_put;
 };
 
 /**

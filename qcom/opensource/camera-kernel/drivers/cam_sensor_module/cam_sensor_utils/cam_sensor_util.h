@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_SENSOR_UTIL_H_
@@ -61,13 +61,13 @@ int32_t cam_sensor_handle_random_write(
 	struct cam_cmd_i2c_random_wr *cam_cmd_i2c_random_wr,
 	struct i2c_settings_array *i2c_reg_settings,
 	uint32_t *cmd_length_in_bytes, int32_t *offset,
-	struct list_head **list, uint32_t payload_count);
+	struct list_head **list);
 
 int32_t cam_sensor_handle_continuous_write(
 	struct cam_cmd_i2c_continuous_wr *cam_cmd_i2c_continuous_wr,
 	struct i2c_settings_array *i2c_reg_settings,
 	uint32_t *cmd_length_in_bytes, int32_t *offset,
-	struct list_head **list, uint32_t payload_count);
+	struct list_head **list);
 
 int32_t cam_sensor_handle_delay(
 	uint32_t **cmd_buf,
@@ -88,7 +88,7 @@ int32_t cam_sensor_handle_random_read(
 	uint16_t *cmd_length_in_bytes,
 	int32_t *offset,
 	struct list_head **list,
-	struct cam_buf_io_cfg *io_cfg, uint32_t payload_count);
+	struct cam_buf_io_cfg *io_cfg);
 
 int32_t cam_sensor_handle_continuous_read(
 	struct cam_cmd_i2c_continuous_rd *cmd_i2c_continuous_rd,
@@ -110,7 +110,7 @@ int32_t cam_sensor_i2c_read_data(
 	struct camera_io_master *io_master_info);
 
 //xiaomi add begain
-int32_t cam_sensor_i2c_read_and_write_data(
+int32_t cam_sensor_i2c_read_write_ois_data(
 	struct i2c_settings_array *i2c_settings,
 	struct camera_io_master *io_master_info);
 
@@ -161,11 +161,6 @@ static inline int cam_sensor_util_aon_registration(uint32_t phy_idx, uint32_t ao
 
 void cam_sensor_utils_parse_pm_ctrl_flag(struct device_node *of_node,
 	struct camera_io_master *io_master_info);
-
-int cam_sensor_util_add_read_buf_to_list(struct list_head *read_buf_list,
-	int32_t read_buffer_handle);
-
-void cam_sensor_util_release_read_buf(struct list_head *read_buf_list);
 
 //add by xiaomi
 int cam_hw_notify_v4l2_error_event( char *name, void *ctrl, uint32_t id,

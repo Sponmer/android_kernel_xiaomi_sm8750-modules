@@ -350,7 +350,7 @@ int cam_csiphy_notify_secure_mode(struct csiphy_device *csiphy_dev,
 		rc = IClientEnv_open(client_env, CTrustedCameraDriver_UID, &sc_object);
 		if (rc) {
 			CAM_ERR(CAM_CSIPHY, "Failed getting mink sc_object, rc: %d", rc);
-			goto client_release;
+			return rc;
 		}
 
 		secure_info = &csiphy_dev->csiphy_info[offset].secure_info;
@@ -364,13 +364,13 @@ int cam_csiphy_notify_secure_mode(struct csiphy_device *csiphy_dev,
 		rc = ITrustedCameraDriver_dynamicProtectSensor(sc_object, &params);
 		if (rc) {
 			CAM_ERR(CAM_CSIPHY, "Mink secure call failed, rc: %d", rc);
-			goto obj_release;
+			return rc;
 		}
 
 		rc = Object_release(sc_object);
 		if (rc) {
 			CAM_ERR(CAM_CSIPHY, "Failed releasing secure camera object, rc: %d", rc);
-			goto client_release;
+			return rc;
 		}
 
 		rc = Object_release(client_env);
@@ -393,13 +393,6 @@ int cam_csiphy_notify_secure_mode(struct csiphy_device *csiphy_dev,
 #endif
 
 	return 0;
-
-obj_release:
-	Object_release(sc_object);
-client_release:
-	Object_release(client_env);
-
-	return rc;
 }
 #elif KERNEL_VERSION(5, 4, 0) <= LINUX_VERSION_CODE
 int cam_csiphy_notify_secure_mode(struct csiphy_device *csiphy_dev,
@@ -729,7 +722,8 @@ int cam_req_mgr_ordered_list_cmp(void *priv,
 }
 #endif
 
-#if (KERNEL_VERSION(5, 15, 0) <= LINUX_VERSION_CODE)
+#if (KERNEL_VERSION(5, 15, 0) <= LINUX_VERSION_CODE && \
+	KERNEL_VERSION(5, 18, 0) > LINUX_VERSION_CODE)
 long cam_dma_buf_set_name(struct dma_buf *dmabuf, const char *name)
 {
 	long ret = 0;
@@ -948,11 +942,11 @@ int cam_iommu_map(struct iommu_domain *domain,
 #endif
 
 #if KERNEL_VERSION(6, 2, 0) <= LINUX_VERSION_CODE
-ssize_t cam_iommu_map_sg(struct iommu_domain *domain,
+size_t cam_iommu_map_sg(struct iommu_domain *domain,
 	dma_addr_t iova_start, struct scatterlist *sgl,
 	uint64_t orig_nents, int prot)
 {
-	ssize_t size = 0;
+	size_t size = 0;
 
 	size = iommu_map_sg(domain,
 			iova_start,
@@ -961,11 +955,11 @@ ssize_t cam_iommu_map_sg(struct iommu_domain *domain,
 	return size;
 }
 #else
-ssize_t cam_iommu_map_sg(struct iommu_domain *domain,
+size_t cam_iommu_map_sg(struct iommu_domain *domain,
 	dma_addr_t iova_start, struct scatterlist *sgl,
 	uint64_t orig_nents, int prot)
 {
-	ssize_t size = 0;
+	size_t size = 0;
 
 	size = iommu_map_sg(domain, iova_start,
 			sgl, orig_nents,

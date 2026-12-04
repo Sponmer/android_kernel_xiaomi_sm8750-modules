@@ -81,7 +81,7 @@
 
 #define CAM_ICP_IS_VALID_HW_DEV_TYPE(type)                          \
 ({                                                                  \
-	((type) < CAM_ICP_HW_MAX);                                  \
+	((type) >= CAM_ICP_HW_ICP_V1) && ((type) < CAM_ICP_HW_MAX); \
 })
 
 #define CAM_ICP_MAX_ICP_PROC_PER_DEV 1
@@ -395,14 +395,12 @@ struct cam_icp_hw_device_info {
  * struct cam_icp_hw_ctx_info
  * @need_lock: Indicate whether it's needed to acquire ctx mutex
  * @ctx_id: Index of ctx data in active ctx list
- * @ctx_acquired_timestamp: ctx acquired timestamp
  * @hw_mgr: HW MGR of the context
  * @ctx_data: Point to the exact ctx data
  */
 struct cam_icp_hw_ctx_info {
 	bool need_lock;
 	uint32_t ctx_id;
-	uint64_t ctx_acquired_timestamp;
 	struct cam_icp_hw_mgr *hw_mgr;
 	struct cam_icp_hw_ctx_data *ctx_data;
 };
@@ -484,7 +482,6 @@ struct cam_icp_hw_active_ctx_info {
  *            for the hw mgr
  * @num_dev_info: number of device info for available device for the hw mgr
  * @dev_info_idx: map hw dev type to index for device info array indexing
- * @ctx_acquired_timestamp: ctx acquired timestamp array
  * @icp_dev_intf: ICP device interface
  * @ctx_mutex: Mutex for all possbile ctx data
  * @active_ctx_info: Active context info
@@ -524,7 +521,6 @@ struct cam_icp_hw_active_ctx_info {
  * @load_in_process: To indicate if FW is being loaded (cold boot)
  * @frame_in_process: Counter for frames in process
  * @frame_in_process_ctx_id: Contxt id processing frame
- * @abort_in_process: Abort is in progress
  * @hw_cap_mask: device capability mask to indicate which devices type
  *               are available in this hw mgr
  * @num_pid: Number of cam hw pids linked to this icp hw mgr
@@ -550,7 +546,6 @@ struct cam_icp_hw_mgr {
 	struct cam_icp_hw_device_info *dev_info;
 	uint32_t num_dev_info;
 	int8_t dev_info_idx[CAM_ICP_HW_MAX];
-	uint64_t ctx_acquired_timestamp[CAM_ICP_CTX_MAX];
 	struct cam_hw_intf *icp_dev_intf;
 	struct mutex *ctx_mutex;
 	struct cam_icp_hw_active_ctx_info active_ctx_info;
@@ -586,7 +581,6 @@ struct cam_icp_hw_mgr {
 	uint64_t icp_svs_clk;
 	atomic_t frame_in_process;
 	int frame_in_process_ctx_id;
-	atomic_t abort_in_process;
 	uint32_t hw_cap_mask;
 	uint32_t num_pid;
 	uint32_t pid[CAM_ICP_PID_NUM_MAX];

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_CPAS_HW_H_
@@ -204,7 +204,6 @@ struct cam_cpas_kobj_map {
  * @qchannel_handshake: Function pointer for hw core specific qchannel
  *                      handshake settings
  * @set_tpg_mux_sel: Set tpg mux select on CPAS TOP register
- * @handle_reset_res_control: handle reset resource control
  *
  */
 struct cam_cpas_internal_ops {
@@ -222,7 +221,6 @@ struct cam_cpas_internal_ops {
 	int (*print_poweron_settings)(struct cam_hw_info *cpas_hw);
 	int (*qchannel_handshake)(struct cam_hw_info *cpas_hw, bool power_on, bool force_on);
 	int (*set_tpg_mux_sel)(struct cam_hw_info *cpas_hw, uint32_t tpg_num);
-	int (*handle_reset_res_control)(struct cam_hw_info *cpas_hw);
 };
 
 /**
@@ -452,7 +450,6 @@ struct cam_cpas_monitor {
  * @force_core_secure: Whether to force ife and cdm core to secure access mode
  * @hlos_axi_floor_lvl: Determined hlos axi floor level across all clients
  * @hlos_axi_clk_lvl: Determined/applied hlos axi clk level
- * @drv_axi_bw_calc_lvl: Determined/applied drv axi clk level
  */
 struct cam_cpas {
 	struct cam_cpas_hw_caps hw_caps;
@@ -494,7 +491,6 @@ struct cam_cpas {
 	bool force_core_secure;
 	enum cam_vote_level hlos_axi_floor_lvl;
 	enum cam_vote_level hlos_axi_bw_calc_lvl;
-	enum cam_vote_level drv_axi_bw_calc_lvl;
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);

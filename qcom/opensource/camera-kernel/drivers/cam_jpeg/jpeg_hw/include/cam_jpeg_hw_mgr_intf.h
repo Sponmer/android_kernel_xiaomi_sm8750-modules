@@ -11,8 +11,8 @@
 #include <media/cam_jpeg.h>
 #include <media/cam_defs.h>
 
-/* Xiaomi: enlarge from 24 to 32 */
-#define CAM_JPEG_CTX_MAX        32
+/* Xiaomi: enlarge from 24 to 48 */
+#define CAM_JPEG_CTX_MAX        48
 
 enum cam_jpeg_hw_type {
 	CAM_JPEG_DEV_ENC,

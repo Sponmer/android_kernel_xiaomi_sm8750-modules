@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Copyright (c) 2023-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2023-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_TFE980_H_
@@ -357,6 +357,21 @@ static struct cam_vfe_top_ver4_pdaf_violation_desc tfe980_haf_violation_desc[] =
 	{
 		.bitmask = BIT(5),
 		.desc = "CAF constraint violation",
+	},
+};
+
+static struct cam_vfe_top_ver4_pdaf_lcr_res_info tfe980_pdaf_haf_res_mask[] = {
+	{
+		.res_id = CAM_ISP_HW_VFE_IN_RDI0,
+		.val = 0,
+	},
+	{
+		.res_id = CAM_ISP_HW_VFE_IN_RDI1,
+		.val = 1,
+	},
+	{
+		.res_id = CAM_ISP_HW_VFE_IN_RDI2,
+		.val = 2,
 	},
 };
 
@@ -1126,6 +1141,8 @@ static struct cam_vfe_top_ver4_hw_info tfe980_top_hw_info = {
 	.pdaf_violation_desc             = tfe980_haf_violation_desc,
 	.top_debug_reg_info              = &tfe980_top_dbg_reg_info,
 	.bayer_debug_reg_info            = &tfe980_bayer_dbg_reg_info,
+	.pdaf_lcr_res_mask               = tfe980_pdaf_haf_res_mask,
+	.num_pdaf_lcr_res                = ARRAY_SIZE(tfe980_pdaf_haf_res_mask),
 	.fcg_module_info                 = &tfe980_fcg_module_info,
 	.fcg_mc_supported                = true,
 	.diag_sensor_info                = tfe980_diag_sensor_field,
@@ -1312,42 +1329,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.global_irq_cmd_offset    = 0x00000830,
 			.global_clear_bitmask     = 0x00000001,
 		},
-		.num_perf_counters                = 8,
-		.perf_cnt_status                  = 0x000008B4,
-		.perf_cnt_reg = {
-			{
-				.perf_cnt_cfg = 0x00000874,
-				.perf_cnt_val = 0x00000894,
-			},
-			{
-				.perf_cnt_cfg = 0x00000878,
-				.perf_cnt_val = 0x00000898,
-			},
-			{
-				.perf_cnt_cfg = 0x0000087C,
-				.perf_cnt_val = 0x0000089C,
-			},
-			{
-				.perf_cnt_cfg = 0x00000880,
-				.perf_cnt_val = 0x000008A0,
-			},
-			{
-				.perf_cnt_cfg = 0x00000884,
-				.perf_cnt_val = 0x000008A4,
-			},
-			{
-				.perf_cnt_cfg = 0x00000888,
-				.perf_cnt_val = 0x000008A8,
-			},
-			{
-				.perf_cnt_cfg = 0x0000088C,
-				.perf_cnt_val = 0x000008AC,
-			},
-			{
-				.perf_cnt_cfg = 0x00000890,
-				.perf_cnt_val = 0x000008B0,
-			},
-		},
 	},
 	.num_client = CAM_TFE_BUS_VER3_980_MAX_CLIENTS,
 	.bus_client_reg = {
@@ -1388,8 +1369,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_14) |
 				BIT_ULL(CAM_FORMAT_PLAIN8) | BIT_ULL(CAM_FORMAT_PLAIN16_8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_10) | BIT_ULL(CAM_FORMAT_PLAIN16_12) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_14) | BIT_ULL(CAM_FORMAT_PLAIN16_16) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_10_LSB),
+				BIT_ULL(CAM_FORMAT_PLAIN16_14) | BIT_ULL(CAM_FORMAT_PLAIN16_16),
 			.rcs_en_mask             =  0x200,
 		},
 		/* BUS Client 1 DS4_Y */
@@ -1570,7 +1550,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN16_10_LSB) |
+				BIT_ULL(CAM_FORMAT_PLAIN16_16) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_TP10) |
 				BIT_ULL(CAM_FORMAT_UBWC_TP10) |
@@ -1613,7 +1593,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN16_10_LSB) |
+				BIT_ULL(CAM_FORMAT_PLAIN16_16) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_TP10) |
 				BIT_ULL(CAM_FORMAT_UBWC_TP10) |
@@ -1727,7 +1707,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN16_10_LSB) |
+				BIT_ULL(CAM_FORMAT_PLAIN16_16) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_10) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_12) |
 				BIT_ULL(CAM_FORMAT_MIPI_RAW_14),
@@ -2096,7 +2076,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN16_8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_10) | BIT_ULL(CAM_FORMAT_PLAIN16_12) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_14) | BIT_ULL(CAM_FORMAT_PLAIN16_16) |
-				BIT_ULL(CAM_FORMAT_UBWC_P016) | BIT_ULL(CAM_FORMAT_PLAIN16_10_LSB),
+				BIT_ULL(CAM_FORMAT_UBWC_P016),
 		},
 		/* BUS Client 21 PDAF_2 */
 		{
@@ -2132,7 +2112,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.supported_formats        = BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN16_10_LSB),
+				BIT_ULL(CAM_FORMAT_PLAIN16_16),
 		},
 		/* BUS Client 22 PDAF_3 */
 		{
@@ -2203,8 +2183,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 				BIT_ULL(CAM_FORMAT_PLAIN128) | BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN64) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_10_LSB),
+				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 24 RDI_1 */
 		{
@@ -2242,8 +2221,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 				BIT_ULL(CAM_FORMAT_PLAIN128) | BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN64) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_10_LSB),
+				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 25 RDI_2 */
 		{
@@ -2281,8 +2259,7 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 				BIT_ULL(CAM_FORMAT_PLAIN128) | BIT_ULL(CAM_FORMAT_PLAIN8) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_8) | BIT_ULL(CAM_FORMAT_PLAIN16_10) |
 				BIT_ULL(CAM_FORMAT_PLAIN16_12) | BIT_ULL(CAM_FORMAT_PLAIN16_14) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN64) |
-				BIT_ULL(CAM_FORMAT_PLAIN16_10_LSB),
+				BIT_ULL(CAM_FORMAT_PLAIN16_16) | BIT_ULL(CAM_FORMAT_PLAIN64),
 		},
 		/* BUS Client 26 RDI_3 */
 		{
@@ -2368,7 +2345,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"RDI_0",
 			},
-			.pid_mask      = 0x6400,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_RDI1,
@@ -2385,7 +2361,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"RDI_1",
 			},
-			.pid_mask      = 0x6400,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_RDI2,
@@ -2402,7 +2377,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"RDI_2",
 			},
-			.pid_mask      = 0x6400,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_RDI3,
@@ -2419,7 +2393,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"RDI_3",
 			},
-			.pid_mask      = 0x6400,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_RDI4,
@@ -2436,7 +2409,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"RDI_4",
 			},
-			.pid_mask      = 0x6400,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_FULL,
@@ -2455,7 +2427,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"FULL",
 			},
-			.pid_mask      = 0x1300,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_DS4,
@@ -2476,7 +2447,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 				"DS4_Y",
 				"DS4_C"
 			},
-			.pid_mask      = 0x6400,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_DS16,
@@ -2497,7 +2467,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 				"DS16_Y",
 				"DS16_C",
 			},
-			.pid_mask      = 0x6400,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_DS2,
@@ -2517,7 +2486,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 				"DS2_Y",
 				"DS2_C",
 			},
-			.pid_mask      = 0x1300,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_FD,
@@ -2537,7 +2505,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 				"FD_Y",
 				"FD_C",
 			},
-			.pid_mask      = 0x70000,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_IR,
@@ -2555,7 +2522,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"IR",
 			},
-			.pid_mask      = 0x6400,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_STATS_AEC_BE,
@@ -2573,7 +2539,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"STATS_AEC_BE",
 			},
-			.pid_mask      = 0x70,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_STATS_AEC_BHIST,
@@ -2591,7 +2556,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"STATS_BHIST",
 			},
-			.pid_mask      = 0x70,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_STATS_TL_BG,
@@ -2609,7 +2573,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"STATS_TL_BG",
 			},
-			.pid_mask      = 0x70,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_STATS_AWB_BG,
@@ -2627,7 +2590,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"STATS_AWB_BG",
 			},
-			.pid_mask      = 0x70,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_AWB_BFW,
@@ -2645,7 +2607,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"AWB_BFW",
 			},
-			.pid_mask      = 0x70,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_STATS_AF_BHIST,
@@ -2663,7 +2624,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"AF_BHIST",
 			},
-			.pid_mask      = 0x70,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_STATS_ALSC,
@@ -2681,7 +2641,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"ALSC_BG",
 			},
-			.pid_mask      = 0x70,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_STATS_BAYER_RS,
@@ -2699,7 +2658,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"STATS_RS",
 			},
-			.pid_mask      = 0x70,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_STATS_TMC_BHIST,
@@ -2717,7 +2675,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"STATS_TMC_BHIST",
 			},
-			.pid_mask      = 0x70,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_2PD,
@@ -2734,7 +2691,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"PDAF_0_2PD",
 			},
-			.pid_mask      = 0x70000,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_PREPROCESS_2PD,
@@ -2751,7 +2707,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"PDAF_1_PREPROCESS_2PD",
 			},
-			.pid_mask      = 0x1300,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_PDAF_PARSED,
@@ -2768,7 +2723,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"PDAF_2_PARSED_DATA",
 			},
-			.pid_mask      = 0x70000,
 		},
 		{
 			.vfe_out_type  = CAM_VFE_BUS_VER3_VFE_OUT_STATS_CAF,
@@ -2787,7 +2741,6 @@ static struct cam_vfe_bus_ver3_hw_info tfe980_bus_hw_info = {
 			.name          = {
 				"STATS_CAF",
 			},
-			.pid_mask      = 0x70000,
 		},
 	},
 	.num_cons_err = 32,

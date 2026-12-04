@@ -34,25 +34,18 @@ static int crc_error_cnt = 0;
 static long mipi_error_flag[6] = {0, 0, 0, 0, 0, 0};
 module_param_array(mipi_error_flag, long, &mipi_error_flag_cnt, 0644);
 module_param(crc_error_cnt, int, 0644);
-bool mipi_error_record_flag = true;
 
 void count_mipi_error(uint32_t res_type)
 {
 	struct timespec64   timestamp;
 	uint32_t            phy_id = 0;
-
 	if (res_type < mipi_error_flag_cnt + 0x4001 && res_type >= 0x4001)
 	{
 		phy_id = res_type - 0x4001;
 		CAM_GET_TIMESTAMP(timestamp);
-
-		if (mipi_error_record_flag)
-		{
-			mipi_error_flag[phy_id] = timestamp.tv_sec;
-			crc_error_cnt++;
-			crc_error_cnt=crc_error_cnt%65535;
-		}
-
+		mipi_error_flag[phy_id] = timestamp.tv_sec;
+		crc_error_cnt++;
+		crc_error_cnt=crc_error_cnt%65535;
 		CAM_ERR(CAM_ISP, "set mipi error flag: phy_id: %d, timestamp: sec: %ld, nsec: %ld,crc_error_cnt:%d",
 				phy_id, timestamp.tv_sec, timestamp.tv_nsec,crc_error_cnt);
 	}
@@ -173,7 +166,6 @@ static int cam_ife_csid_validate_rdi_format(uint32_t in_format,
 		case CAM_FORMAT_MIPI_RAW_14:
 		case CAM_FORMAT_PLAIN128:
 		case CAM_FORMAT_PLAIN16_10:
-		case CAM_FORMAT_PLAIN16_10_LSB:
 		case CAM_FORMAT_PLAIN16_12:
 		case CAM_FORMAT_PLAIN16_14:
 		case CAM_FORMAT_PLAIN16_16:
@@ -312,7 +304,6 @@ int cam_ife_csid_get_format_rdi(
 			path_format->packing_fmt = 0x1;
 		break;
 	case CAM_FORMAT_PLAIN16_10:
-	case CAM_FORMAT_PLAIN16_10_LSB:
 	case CAM_FORMAT_PLAIN16_12:
 	case CAM_FORMAT_PLAIN16_14:
 	case CAM_FORMAT_PLAIN16_16:
@@ -643,8 +634,6 @@ const char *cam_ife_csid_reset_type_to_string(enum cam_ife_csid_reset_type reset
 	switch (reset_type) {
 	case CAM_IFE_CSID_RESET_GLOBAL: return "global";
 	case CAM_IFE_CSID_RESET_PATH: return "path";
-	case CAM_IFE_CSID_RESET_GLOBAL_HW_ONLY: return "global_hw";
-	case CAM_IFE_CSID_RESET_GLOBAL_IRQ_CNTRL: return "global_irq_rst";
 	default: return "invalid";
 	}
 }

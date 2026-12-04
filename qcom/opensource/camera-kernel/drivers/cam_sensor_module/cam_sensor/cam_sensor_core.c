@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/module.h>
@@ -14,7 +14,6 @@
 #include "cam_packet_util.h"
 #include "cam_req_mgr_dev.h"
 #include "cam_dump_util.h" //xiaomi add
-#include "cam_ife_csid_common.h" //xiaomi add
 
 #define CAM_SENSOR_PIPELINE_DELAY_MASK        0xFF
 #define CAM_SENSOR_MODESWITCH_DELAY_SHIFT     8
@@ -370,14 +369,13 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_cmd_buf_desc *cmd_desc = NULL;
 	struct cam_buf_io_cfg *io_cfg = NULL;
 	struct i2c_settings_array *i2c_reg_settings = NULL;
-	struct i2c_settings_array *i2c_set_per_req[CAM_SENSOR_MAX_PER_REQ_SETTINGS];
 	size_t len_of_buff = 0;
 	size_t remain_len = 0;
 	int64_t prev_updated_req;
 	uint32_t cmd_buf_type, idx;
 	struct cam_config_dev_cmd config;
 	struct i2c_data_settings *i2c_data = NULL;
-	bool is_sensor_read = false;
+	size_t packet_size = 0;
 
 	ioctl_ctrl = (struct cam_control *)arg;
 
@@ -414,10 +412,26 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 	remain_len -= (size_t)config.offset;
 	csl_packet_u = (struct cam_packet *)(generic_ptr +
 		(uint32_t)config.offset);
-	rc = cam_packet_util_copy_pkt_to_kmd(csl_packet_u, &csl_packet, remain_len);
-	if (rc) {
-		CAM_ERR(CAM_SENSOR, "Copying packet to KMD failed");
+	packet_size = csl_packet_u->header.size;
+	if (packet_size <= remain_len) {
+		rc = cam_common_mem_kdup((void **)&csl_packet,
+			csl_packet_u, packet_size);
+		if (rc) {
+			CAM_ERR(CAM_SENSOR, "Alloc and copy request: %lld packet fail",
+				csl_packet_u->header.request_id);
+			goto put_ref;
+		}
+	} else {
+		CAM_ERR(CAM_SENSOR, "Invalid packet header size %u",
+			packet_size);
 		goto put_ref;
+	}
+
+	if (cam_packet_util_validate_packet(csl_packet,
+		remain_len)) {
+		CAM_ERR(CAM_SENSOR, "Invalid packet params");
+		rc = -EINVAL;
+		goto end;
 	}
 
 	if ((csl_packet->header.op_code & 0xFFFFFF) !=
@@ -435,16 +449,6 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 
 	if (csl_packet->header.request_id > s_ctrl->last_flush_req)
 		s_ctrl->last_flush_req = 0;
-
-	if ((int64_t)csl_packet->header.request_id < 0) {
-		CAM_ERR(CAM_SENSOR,
-			"Invalid request_id: %lld for opcode: 0x%x on %s, rejecting packet",
-			(int64_t)csl_packet->header.request_id,
-			csl_packet->header.op_code & 0xFFFFFF,
-			s_ctrl->sensor_name);
-		rc = -EINVAL;
-		goto end;
-	}
 
 	prev_updated_req = s_ctrl->last_updated_req;
 	s_ctrl->is_res_info_updated = false;
@@ -508,8 +512,6 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 			CAM_ERR(CAM_SENSOR, "I/O config is invalid(NULL)");
 			goto end;
 		}
-
-		is_sensor_read = true;
 		break;
 	}
 	case CAM_SENSOR_PACKET_OPCODE_SENSOR_UPDATE: {
@@ -527,27 +529,20 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 			csl_packet->header.request_id % MAX_PER_FRAME_ARRAY,
 			csl_packet->header.request_id);
 		if (i2c_reg_settings->is_settings_valid == 1) {
-			//Need to clean the previous i2c settings here
-			i2c_set_per_req[0] = &i2c_data->per_frame[csl_packet->header.request_id %
-				MAX_PER_FRAME_ARRAY];
-			i2c_set_per_req[1] = &i2c_data->deferred_frame_update[csl_packet->header.request_id %
-				MAX_PER_FRAME_ARRAY];
-			i2c_set_per_req[2] = &i2c_data->frame_skip[csl_packet->header.request_id %
-				MAX_PER_FRAME_ARRAY];
-			i2c_set_per_req[3] = &i2c_data->bubble_update[csl_packet->header.request_id %
-				MAX_PER_FRAME_ARRAY];
-
-			for (i = 0; i < CAM_SENSOR_MAX_PER_REQ_SETTINGS; i++) {
-				CAM_DBG(CAM_SENSOR, "setting list idx:%d, request_id:%lld, is_settings_valid:%d",
-					i, i2c_set_per_req[i]->request_id, i2c_set_per_req[i]->is_settings_valid);
-				if ((i2c_set_per_req[i]->request_id) &&
-					(i2c_set_per_req[i]->is_settings_valid == 1)) {
-						i2c_set_per_req[i]->request_id = 0;
-						rc = delete_request(i2c_set_per_req[i]);
-						if (rc < 0)
-							CAM_ERR(CAM_SENSOR, "Delete request Failed during parse pkt rc:%d", rc);
-				}
-			}
+			CAM_ERR(CAM_SENSOR,
+				"Already some pkt in offset req : %lld",
+				csl_packet->header.request_id);
+			/*
+			 * Update req mgr even in case of failure.
+			 * This will help not to wait indefinitely
+			 * and freeze. If this log is triggered then
+			 * fix it.
+			 */
+			rc = cam_sensor_update_req_mgr(s_ctrl, csl_packet);
+			if (rc)
+				CAM_ERR(CAM_SENSOR,
+					"Failed in adding request to req_mgr");
+			goto end;
 		}
 		break;
 	}
@@ -641,18 +636,6 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 				CAM_ERR(CAM_SENSOR, "Fail parsing I2C Pkt: %d", rc);
 				goto end;
 			}
-
-			if ((is_sensor_read) && (io_cfg != NULL)) {
-				mutex_lock(&(s_ctrl->read_buf_lock));
-				rc = cam_sensor_util_add_read_buf_to_list(&(s_ctrl->read_buf_list),
-					io_cfg->mem_handle[0]);
-				if (rc < 0) {
-					CAM_ERR(CAM_SENSOR, "Add read buf to list failed rc:%d", rc);
-					mutex_unlock(&(s_ctrl->read_buf_lock));
-					goto end;
-				}
-				mutex_unlock(&(s_ctrl->read_buf_lock));
-			}
 			break;
 		}
 		case CAM_SENSOR_PACKET_DEFERRED_I2C_COMMANDS_META: {
@@ -662,19 +645,10 @@ static int32_t cam_sensor_pkt_parse(struct cam_sensor_ctrl_t *s_ctrl,
 				&i2c_data->deferred_frame_update[csl_packet->header.request_id %
 					MAX_PER_FRAME_ARRAY];
 
-			// xiaomi modify begin
-			if (i2c_reg_settings_deferred->is_settings_valid) {
-				i2c_reg_settings_deferred->request_id = 0;
-				rc = delete_request(
-					i2c_reg_settings_deferred);
-				if (rc < 0)
-					CAM_ERR(CAM_SENSOR, "Delete request rc:%d", rc);
-
+			if (i2c_reg_settings_deferred->is_settings_valid)
 				CAM_WARN(CAM_SENSOR,
 					"Sensor[%s] receiving duplicate deferred meta settings for req: %llu",
 					s_ctrl->sensor_name, csl_packet->header.request_id);
-			}
-			// xiaomi modify end
 
 			i2c_reg_settings_deferred->request_id = csl_packet->header.request_id;
 			rc = cam_sensor_i2c_command_parser(&s_ctrl->io_master_info,
@@ -911,9 +885,6 @@ int32_t cam_sensor_update_slave_info(void *probe_info,
 		s_ctrl->pipeline_delay =
 			sensor_probe_info->reserved;
 		s_ctrl->modeswitch_delay = 0;
-		// xiaomi add begin
-		s_ctrl->vc_switch_delay = 0;
-		// xiaomi add end
 
 		s_ctrl->sensor_probe_addr_type = sensor_probe_info->addr_type;
 		s_ctrl->sensor_probe_data_type = sensor_probe_info->data_type;
@@ -942,12 +913,6 @@ int32_t cam_sensor_update_slave_info(void *probe_info,
 
 		s_ctrl->probe_sensor_slave_addr =
 			sensor_probe_info_v2->reserved[0];
-
-		// xiaomi add begin
-		s_ctrl->vc_switch_delay = (sensor_probe_info_v2->reserved[1] &
-			CAM_SENSOR_PIPELINE_DELAY_MASK);
-		// xiaomi add end
-
 		memcpy(s_ctrl->io_master_info.sensor_name, sensor_probe_info_v2->sensor_name,
 			CAM_SENSOR_NAME_MAX_SIZE-1);
 	}
@@ -1061,7 +1026,6 @@ int32_t cam_handle_cmd_buffers_for_probe(void *cmd_buf,
 		struct cam_buf_io_cfg *io_cfg = NULL;
 
 		CAM_DBG(CAM_SENSOR, "probe read settings");
-		delete_request(&s_ctrl->i2c_data.read_settings);
 		i2c_data = &(s_ctrl->i2c_data);
 		i2c_reg_settings = &(i2c_data->read_settings);
 		i2c_reg_settings->request_id = 0;
@@ -1113,6 +1077,7 @@ int32_t cam_handle_mem_ptr(uint64_t handle, uint32_t cmd,
 	uintptr_t packet = 0;
 	size_t    remain_len = 0;
 	uint32_t  probe_ver = 0;
+	size_t    packet_size = 0;
 
 	rc = cam_mem_get_cpu_buf(handle,
 		&packet, &len);
@@ -1128,10 +1093,26 @@ int32_t cam_handle_mem_ptr(uint64_t handle, uint32_t cmd,
 		goto put_ref;
 	}
 
-	rc = cam_packet_util_copy_pkt_to_kmd(pkt_u, &pkt, len);
-	if (rc) {
-		CAM_ERR(CAM_SENSOR, "Copying packet to KMD failed");
+	packet_size = pkt_u->header.size;
+	if (packet_size <= len) {
+		rc = cam_common_mem_kdup((void **)&pkt, pkt_u,
+			packet_size);
+		if (rc) {
+			CAM_ERR(CAM_SENSOR, "Alloc and copy local pkt fail");
+			goto put_ref;
+		}
+	} else {
+		CAM_ERR(CAM_SENSOR, "Invalid packet header size %u",
+			packet_size);
+		rc = -EINVAL;
 		goto put_ref;
+	}
+
+	if (cam_packet_util_validate_packet(pkt,
+		len)) {
+		CAM_ERR(CAM_SENSOR, "Invalid packet params");
+		rc = -EINVAL;
+		goto end;
 	}
 
 	if ((len < sizeof(struct cam_packet)) ||
@@ -1344,8 +1325,7 @@ int cam_sensor_match_id(struct cam_sensor_ctrl_t *s_ctrl)
 				slave_info->sensor_id);
 		rc = -ENODEV;
 	}
-	if (s_ctrl->id < MAX_NUM_IMAGE_SENSORS)
-		sensor_apply_settings_control[s_ctrl->id + (2 * MAX_NUM_IMAGE_SENSORS)] = rc;
+	sensor_apply_settings_control[s_ctrl->id + (2 * MAX_NUM_IMAGE_SENSORS)] = rc;
 #endif
 /* xiaomi IMMUNE_SYSTEM modify */
 	return rc;
@@ -1402,7 +1382,8 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 {
 	int rc = 0, pkt_opcode = 0;
 	struct cam_control *cmd = (struct cam_control *)arg;
-	struct cam_sensor_power_ctrl_t *power_info = NULL;
+	struct cam_sensor_power_ctrl_t *power_info =
+		&s_ctrl->sensordata->power_info;
 	struct timespec64 ts;
 	uint64_t ms, sec, min, hrs;
 	struct timespec64 ts1, ts2; // xiaomi add
@@ -1412,8 +1393,6 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		CAM_ERR(CAM_SENSOR, "s_ctrl is NULL");
 		return -EINVAL;
 	}
-
-	power_info = &s_ctrl->sensordata->power_info;
 
 	if (cmd->op_code != CAM_SENSOR_PROBE_CMD) {
 		if (cmd->handle_type != CAM_HANDLE_USER_POINTER) {
@@ -1427,8 +1406,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 	switch (cmd->op_code) {
 	case CAM_SENSOR_PROBE_CMD: {
 		// xiaomi add
-		if (s_ctrl->id < MAX_NUM_IMAGE_SENSORS &&
-			1 == sensor_apply_settings_control[s_ctrl->id] &&
+		if (1 == sensor_apply_settings_control[s_ctrl->id] &&
 			CAM_SENSOR_PACKET_OPCODE_SENSOR_PROBE ==
 			sensor_apply_settings_control[s_ctrl->id + (1 * MAX_NUM_IMAGE_SENSORS)]) {
 			sensor_apply_settings_control[s_ctrl->id] = 0;
@@ -1800,7 +1778,7 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 				CAM_ERR(CAM_SENSOR,
 					"%s Enable CRM SOF freeze timer failed rc: %d",
 					s_ctrl->sensor_name, rc);
-				goto release_mutex;
+				return rc;
 			}
 		}
 
@@ -1968,9 +1946,6 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 	}
 
 release_mutex:
-	mutex_lock(&(s_ctrl->read_buf_lock));
-	cam_sensor_util_release_read_buf(&(s_ctrl->read_buf_list));
-	mutex_unlock(&(s_ctrl->read_buf_lock));
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 	return rc;
 
@@ -2174,7 +2149,7 @@ int cam_sensor_power_down(struct cam_sensor_ctrl_t *s_ctrl)
 {
 	struct cam_sensor_power_ctrl_t *power_info;
 	struct cam_hw_soc_info *soc_info;
-	int ret, rc = 0;
+	int rc = 0;
 	struct timespec64 ts1, ts2; // xiaomi add
 	long microsec = 0; // xiaomi add
 
@@ -2191,48 +2166,45 @@ int cam_sensor_power_down(struct cam_sensor_ctrl_t *s_ctrl)
 	if (s_ctrl->hw_no_ops)
 		return rc;
 
-	/*
-	 * Even if any section of powerdown fails, we still need to move on
-	 * to release resources, otherwise it might block camera from opening
-	 * next time. Report the error as well.
-	 */
-
 	power_info = &s_ctrl->sensordata->power_info;
 	soc_info = &s_ctrl->soc_info;
 
 	if (!power_info) {
 		CAM_ERR(CAM_SENSOR, "failed: %s power_info %pK",
 			s_ctrl->sensor_name, power_info);
-		rc = -EINVAL;
-	} else {
-		ret = cam_sensor_util_power_down(power_info, soc_info);
-		if (ret < 0) {
-			CAM_ERR(CAM_SENSOR, "%s core power down failed:%d",
-				s_ctrl->sensor_name, ret);
-			rc = ret;
-		}
+		return -EINVAL;
+	}
+
+	rc = cam_sensor_util_power_down(power_info, soc_info);
+	if (rc < 0) {
+		CAM_ERR(CAM_SENSOR, "%s core power down failed:%d",
+			s_ctrl->sensor_name, rc);
+		goto powerdown_failure;
 	}
 
 	if (s_ctrl->aon_camera_id != NOT_AON_CAM) {
 		CAM_INFO(CAM_SENSOR,
 			"Setup for AON FW with csiphy index: %d",
 			s_ctrl->sensordata->subdev_id[SUB_MODULE_CSIPHY]);
-		ret = cam_sensor_util_aon_ops(false,
+		rc = cam_sensor_util_aon_ops(false,
 			s_ctrl->sensordata->subdev_id[SUB_MODULE_CSIPHY]);
-		if (ret) {
+		if (rc) {
 			CAM_ERR(CAM_SENSOR,
-				"Main camera disable CPAS operation failed ret: %d", ret);
-			rc = ret;
+				"AON FW access operation is not successful rc: %d",
+				rc);
+			return rc;
 		}
 	}
 
 	if (s_ctrl->bob_pwm_switch) {
-		ret = cam_sensor_bob_pwm_mode_switch(soc_info,
+		rc = cam_sensor_bob_pwm_mode_switch(soc_info,
 			s_ctrl->bob_reg_index, false);
-		if (ret)
+		if (rc) {
 			CAM_WARN(CAM_SENSOR,
-				"%s BoB PWM setup failed ret: %d",
-				s_ctrl->sensor_name, ret);
+				"%s BoB PWM setup failed rc: %d",
+				s_ctrl->sensor_name, rc);
+			rc = 0;
+		}
 	}
 
 	camera_io_release(&(s_ctrl->io_master_info));
@@ -2244,6 +2216,16 @@ int cam_sensor_power_down(struct cam_sensor_ctrl_t *s_ctrl)
 	/* xiaomi add end */
 
 	return rc;
+
+powerdown_failure:
+	if (s_ctrl->aon_camera_id != NOT_AON_CAM) {
+		if (cam_sensor_util_aon_ops(false,
+			s_ctrl->sensordata->subdev_id[SUB_MODULE_CSIPHY]))
+			CAM_ERR(CAM_SENSOR,
+				"Main camera disable CPAS operation is not successful");
+	}
+	return rc;
+
 }
 
 int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
@@ -2262,7 +2244,6 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 		switch (opcode) {
 		case CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMON: {
 			i2c_set = &s_ctrl->i2c_data.streamon_settings;
-			mipi_error_record_flag = true; // xiaomi add
 			/* xiaomi add I2C trace begin */
 			trace_opcode_name(opcode, "CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMON");
 			/* xiaomi add I2C trace end */
@@ -2284,7 +2265,6 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 		case CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMOFF: {
 			i2c_set = &s_ctrl->i2c_data.streamoff_settings;
-			mipi_error_record_flag = true; // xiaomi add
 			/* xiaomi add I2C trace begin */
 			trace_opcode_name(opcode, "CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMOFF");
 			/* xiaomi add I2C trace end */
@@ -2402,7 +2382,6 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 				}
 			}
 		}
-		ktime_get_clocktai_ts64(&i2c_set->applied_timestamp);
 	} else if (req_id > 0) {
 		offset = req_id % MAX_PER_FRAME_ARRAY;
 
@@ -2531,7 +2510,6 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 			current_ts.tv_nsec/NSEC_PER_USEC, s_ctrl->last_applied_done_timestamp);
 
 		s_ctrl->last_applied_req = req_id;
-		ktime_get_clocktai_ts64(&i2c_set[offset].applied_timestamp);
 		CAM_DBG(CAM_REQ,
 			"Sensor[%d] updating last_applied [req id: %lld last_applied: %lld] with opcode:%d",
 			s_ctrl->soc_info.index, req_id, s_ctrl->last_applied_req, opcode);
@@ -2539,9 +2517,9 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 		/* Change the logic dynamically */
 		for (i = 0; i < MAX_PER_FRAME_ARRAY; i++) {
 			if ((req_id >=
-				i2c_set[i].request_id + s_ctrl->pipeline_delay) &&
+				i2c_set[i].request_id) &&
 				(top <
-				i2c_set[i].request_id + s_ctrl->pipeline_delay) &&
+				i2c_set[i].request_id) &&
 				(i2c_set[i].is_settings_valid
 					== 1)) {
 				del_req_id = top;
@@ -2549,12 +2527,12 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 			}
 		}
 
-		if ((top < req_id) & (req_id > s_ctrl->pipeline_delay)) {
+		if (top < req_id) {
 			if ((((top % MAX_PER_FRAME_ARRAY) - (req_id %
 				MAX_PER_FRAME_ARRAY)) >= BATCH_SIZE_MAX) ||
 				(((top % MAX_PER_FRAME_ARRAY) - (req_id %
 				MAX_PER_FRAME_ARRAY)) <= -BATCH_SIZE_MAX))
-				del_req_id = req_id  - s_ctrl->pipeline_delay - 1;
+				del_req_id = req_id;
 		}
 
 		if (!del_req_id)
@@ -2576,7 +2554,7 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 						&(i2c_set[k]));
 					if (rc < 0)
 						CAM_ERR(CAM_SENSOR,
-							"Delete request Fail:%lld rc:%d i:%d j:%d",
+							"Delete request Fail:%lld rc:%d i:%d k:%d",
 							del_req_id, rc, i, k);
 				}
 			}
@@ -2664,19 +2642,13 @@ int32_t cam_sensor_notify_frame_skip(struct cam_req_mgr_apply_request *apply)
 	/*
 	 * If mode switch delay is 1, and there are no further requests
 	 */
-	// xiaomi modify begin
-	if (((s_ctrl->modeswitch_delay == CAM_MODESWITCH_DELAY_1) && (apply->no_further_requests)) ||
-		((s_ctrl->vc_switch_delay == CAM_MODESWITCH_DELAY_1) &&
-		(s_ctrl->modeswitch_delay != CAM_MODESWITCH_DELAY_1))) {
+	if ((s_ctrl->modeswitch_delay == CAM_MODESWITCH_DELAY_1) && (apply->no_further_requests)) {
 		cam_sensor_apply_settings(s_ctrl, apply->request_id,
 			CAM_SENSOR_PACKET_OPCODE_SENSOR_DEFERRED_META);
-
 		CAM_INFO(CAM_SENSOR, "Sensor[%d] applying deferred settings from req id: %lld "
-			"modeswitch_delay%d, vc_switch_delay:%d, no_further_requests:%d",
-			s_ctrl->soc_info.index, apply->request_id, s_ctrl->modeswitch_delay,
-			s_ctrl->vc_switch_delay, apply->no_further_requests);
+			"no_further_requests:%d",
+			s_ctrl->soc_info.index, apply->request_id, apply->no_further_requests);
 	}
-	// xiaomi modify end
 
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 	return rc;
@@ -2839,7 +2811,7 @@ int cam_sensor_process_evt(struct cam_req_mgr_link_evt_data *evt_data)
 
 	switch (evt_data->evt_type) {
 	case CAM_REQ_MGR_LINK_EVT_EOF:
-		if (s_ctrl->stream_off_after_eof && !s_ctrl->stream_off_on_flush) {
+		if (s_ctrl->stream_off_after_eof) {
 			rc = cam_sensor_stream_off(s_ctrl);
 			if (rc) {
 				CAM_ERR(CAM_SENSOR, "Failed to stream off %s",
@@ -2915,125 +2887,4 @@ int cam_sensor_process_evt(struct cam_req_mgr_link_evt_data *evt_data)
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 
 	return rc;
-}
-
-static void cam_sensor_dump_request_info(struct cam_sensor_ctrl_t  *s_ctrl,
-	uint64_t req_id)
-{
-	int                        i, j, offset;
-	size_t                     len = 0;
-	char                       log_info[512];
-	struct i2c_settings_array *i2c_set;
-	struct i2c_settings_list  *i2c_list;
-
-	CAM_INFO(CAM_SENSOR, "\tSensor:%s dump req info for req:%llu",
-		s_ctrl->sensor_name, req_id);
-
-	offset = req_id % MAX_PER_FRAME_ARRAY;
-
-	i2c_set = s_ctrl->i2c_data.per_frame;
-	if (i2c_set[offset].is_settings_valid &&
-		(i2c_set[offset].request_id == req_id)) {
-		i = 0;
-		list_for_each_entry(i2c_list,
-			&(i2c_set[offset].list_head), list) {
-			i++;
-			CAM_INFO(CAM_SENSOR,
-				"\tSensor:%s per_frame_setting list:%d setting size:%d req:%llu at time[%llu: %09llu]",
-				s_ctrl->sensor_name, i,
-				i2c_list->i2c_settings.size, req_id,
-				i2c_set[offset].applied_timestamp.tv_sec,
-				i2c_set[offset].applied_timestamp.tv_nsec);
-			for (j = 0; j < i2c_list->i2c_settings.size; j++) {
-				int log_info_len = snprintf(NULL, 0, "%04d: 0x%04x=0x%04x",
-						j, i2c_list->i2c_settings.reg_setting[j].reg_addr,
-						i2c_list->i2c_settings.reg_setting[j].reg_data);
-
-				/* Check if the log buf has remaining space for new log */
-				if (512 - len < (log_info_len + 50)) {
-					len = 0;
-					CAM_INFO(CAM_SENSOR, "\t Sensor:%s req:%llu %s",
-						s_ctrl->sensor_name, req_id, log_info);
-				}
-
-				CAM_INFO_BUF(CAM_SENSOR, log_info, 512, &len,
-					"%04d: 0x%04x=0x%04x",
-					j, i2c_list->i2c_settings.reg_setting[j].reg_addr,
-					i2c_list->i2c_settings.reg_setting[j].reg_data);
-			}
-			len = 0;
-			CAM_INFO(CAM_SENSOR, "\tSensor:%s req:%llu %s",
-				s_ctrl->sensor_name, req_id, log_info);
-		}
-	} else {
-		CAM_INFO(CAM_SENSOR,
-			"\tsensor:%s per_frame_setting is_settings_valid:%d request_id:%llu",
-			s_ctrl->sensor_name, i2c_set[offset].is_settings_valid,
-			i2c_set[offset].request_id);
-	}
-
-	i2c_set = s_ctrl->i2c_data.frame_skip;
-	if (i2c_set[offset].is_settings_valid &&
-		(i2c_set[offset].request_id == req_id)) {
-		i = 0;
-		list_for_each_entry(i2c_list,
-			&(i2c_set[offset].list_head), list) {
-			i++;
-			CAM_INFO(CAM_SENSOR,
-				"\tsensor:%s frame_skip_setting list:%d setting size:%d req:%llu at time[%llu: %09llu]",
-				s_ctrl->sensor_name, i,
-				i2c_list->i2c_settings.size, req_id,
-				i2c_set[offset].applied_timestamp.tv_sec,
-				i2c_set[offset].applied_timestamp.tv_nsec);
-			for (j = 0; j < i2c_list->i2c_settings.size; j++)
-				CAM_INFO(CAM_SENSOR,
-						"\tsensor:%s [%04d/%04d] req:%lld reg addr:0x%04x reg data:0x%04x",
-						s_ctrl->sensor_name, j,
-						i2c_list->i2c_settings.size, req_id,
-						i2c_list->i2c_settings.reg_setting[j].reg_addr,
-						i2c_list->i2c_settings.reg_setting[j].reg_data);
-		}
-	} else {
-		CAM_INFO(CAM_SENSOR,
-			"\tsensor:%s frame_skip_setting is_settings_valid:%d request_id:%llu",
-			s_ctrl->sensor_name, i2c_set[offset].is_settings_valid,
-			i2c_set[offset].request_id);
-	}
-}
-
-int cam_sensor_dump_request(struct cam_req_mgr_dump_info *dump)
-{
-	int                       i, idx;
-	uint64_t                  req_id;
-	struct cam_sensor_ctrl_t *s_ctrl = NULL;
-
-	s_ctrl = (struct cam_sensor_ctrl_t *)
-		cam_get_device_priv(dump->dev_hdl);
-	if (!s_ctrl) {
-		CAM_ERR(CAM_SENSOR, "Device data is NULL");
-		return -EINVAL;
-	}
-
-	CAM_INFO(CAM_SENSOR,
-		"Sensor:[%s-%d] dump req_info, last applied sensor req:%llu error_req:%llu",
-		s_ctrl->sensor_name, s_ctrl->soc_info.index,
-		s_ctrl->last_applied_req, dump->req_id);
-
-	idx = s_ctrl->last_updated_req % MAX_PER_FRAME_ARRAY;
-	CAM_INFO(CAM_SENSOR,
-		"Sensor[%s-%d] Feature: 0x%x updated for request id: %lu, res index: %u, width: %d, height: %d, capability: %s, fps: %u",
-		s_ctrl->sensor_name, s_ctrl->soc_info.index,
-		s_ctrl->sensor_res[idx].feature_mask,
-		s_ctrl->sensor_res[idx].request_id, s_ctrl->sensor_res[idx].res_index,
-		s_ctrl->sensor_res[idx].width, s_ctrl->sensor_res[idx].height,
-		s_ctrl->sensor_res[idx].caps, s_ctrl->sensor_res[idx].fps);
-
-	req_id = s_ctrl->last_applied_req;
-	mutex_lock(&(s_ctrl->cam_sensor_mutex));
-	for (i = 0; (req_id > 0) && (i <= (s_ctrl->pipeline_delay + 1));
-		req_id--, i++)
-		cam_sensor_dump_request_info(s_ctrl, req_id);
-	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
-
-	return 0;
 }

@@ -35,7 +35,7 @@
 #include "cam_dump_util.h" //xiaomi add
 
 /* Xiaomi: enlarge from 30 to 200 */
-#define CAM_REQ_MGR_EVENT_MAX 250
+#define CAM_REQ_MGR_EVENT_MAX 200
 /* Xiaomi: enlarge from 30 to 200 */
 #define CAM_I3C_MASTER_COMPAT "qcom,geni-i3c"
 
@@ -186,22 +186,20 @@ end:
 	return rc;
 }
 
-static __poll_t cam_req_mgr_poll(struct file *f,
+static unsigned int cam_req_mgr_poll(struct file *f,
 	struct poll_table_struct *pll_table)
 {
-	__poll_t        masks = 0;
+	int rc = 0;
 	struct v4l2_fh *eventq = f->private_data;
 
-	if (!eventq) {
-		CAM_ERR(CAM_CRM, "v4l2_fh_poll with unexpected input eventq");
-		return masks;
-	}
+	if (!eventq)
+		return -EINVAL;
 
 	poll_wait(f, &eventq->wait, pll_table);
 	if (v4l2_event_pending(eventq))
-		masks |= POLLPRI;
+		rc = POLLPRI;
 
-	return masks;
+	return rc;
 }
 
 static int cam_req_mgr_close(struct file *filep)
@@ -211,13 +209,13 @@ static int cam_req_mgr_close(struct file *filep)
 	struct v4l2_fh *vfh = filep->private_data;
 	struct v4l2_subdev_fh *subdev_fh = to_v4l2_subdev_fh(vfh);
 
-	cam_req_mgr_rwsem_write_op(CAM_SUBDEV_LOCK);
-
-	mutex_lock(&g_dev.cam_lock);
-
 	CAM_WARN(CAM_CRM,
 		"release invoked associated userspace process has died, open_cnt: %d",
 		g_dev.open_cnt);
+
+	cam_req_mgr_rwsem_write_op(CAM_SUBDEV_LOCK);
+
+	mutex_lock(&g_dev.cam_lock);
 
 	if (g_dev.open_cnt <= 0) {
 		mutex_unlock(&g_dev.cam_lock);
@@ -503,7 +501,9 @@ static long cam_private_ioctl(struct file *file, void *fh,
 		struct cam_req_mgr_sched_request_v3 *sched_req;
 		struct cam_req_mgr_sched_request_v3 crm_sched_req;
 		int sched_req_size;
-		int num_links = 0;
+
+		if (k_ioctl->size < 0)
+			return -EINVAL;
 
 		if (copy_from_user(&crm_sched_req,
 			u64_to_user_ptr(k_ioctl->handle),
@@ -511,14 +511,11 @@ static long cam_private_ioctl(struct file *file, void *fh,
 			return -EFAULT;
 		}
 
-		num_links = crm_sched_req.num_links;
-
-		if ((num_links > MAXIMUM_LINKS_PER_SESSION) ||
-			(num_links < 0))
+		if (crm_sched_req.num_links > MAXIMUM_LINKS_PER_SESSION)
 			return -EINVAL;
 
 		sched_req_size = sizeof(struct cam_req_mgr_sched_request_v3) +
-			((num_links) * sizeof(__signed__ int));
+			((crm_sched_req.num_links) * sizeof(__signed__ int));
 
 		if (k_ioctl->size != sched_req_size)
 			return -EINVAL;
@@ -528,20 +525,10 @@ static long cam_private_ioctl(struct file *file, void *fh,
 			return -ENOMEM;
 		}
 
-		/* Copy full struct (header + link_hdls[]) from userspace */
 		if (copy_from_user(sched_req, u64_to_user_ptr(k_ioctl->handle), sched_req_size)) {
 			CAM_MEM_FREE(sched_req);
 			sched_req = NULL;
 			return -EFAULT;
-		}
-
-		/* Reject if header num_links mismatches validated value */
-		if (sched_req->num_links != num_links) {
-			CAM_ERR(CAM_CRM, "num_links mismatch: hdr:%d body:%d",
-				num_links, sched_req->num_links);
-			CAM_MEM_FREE(sched_req);
-			sched_req = NULL;
-			return -EINVAL;
 		}
 
 		rc = cam_req_mgr_schedule_request_v3(sched_req);
@@ -762,11 +749,6 @@ static long cam_private_ioctl(struct file *file, void *fh,
 		break;
 	case CAM_REQ_MGR_REQUEST_DUMP: {
 		struct cam_dump_req_cmd cmd;
-
-		if (!cam_debugfs_available()) {
-			CAM_DBG(CAM_CORE, "Dump request disabled");
-			return 0;
-		}
 
 		if (k_ioctl->size != sizeof(cmd))
 			return -EINVAL;

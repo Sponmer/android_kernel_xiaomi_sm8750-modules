@@ -29,9 +29,6 @@ struct cci_irq_data {
 
 static struct v4l2_subdev *g_cci_subdev[MAX_CCI] = { 0 };
 static struct dentry *debugfs_root;
-/* xiaomi modified for cci debug start */
-static struct dentry *debugfs_qup;
-/* xiaomi modified for cci debug end */
 static struct cci_irq_data cci_irq_queue[QUEUE_SIZE] = { 0 };
 static int32_t head;
 static int32_t tail;
@@ -698,19 +695,6 @@ static int cam_cci_create_debugfs_entry(struct cci_device *cci_dev)
 		}
 		debugfs_root = dbgfileptr;
 	}
-
-	/* xiaomi modified for cci debug start */
-	if (!debugfs_qup) {
-		snprintf(debugfs_name, DEBUGFS_NAME_MAX_SIZE, "qup");
-		dbgfileptr = debugfs_create_dir(debugfs_name, debugfs_root);
-		if (!dbgfileptr) {
-			CAM_ERR(CAM_CCI, "qup debugfs directory creation fail");
-			rc = -ENOENT;
-			return 0;
-		}
-		debugfs_qup = dbgfileptr;
-	}
-	/* xiaomi modified for cci debug end */
 
 	idx = cci_dev->soc_info.index;
 	if (idx >= ARRAY_SIZE(filename)) {

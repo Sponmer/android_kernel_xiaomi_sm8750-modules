@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_CSIPHY_DEV_H_
@@ -39,7 +39,7 @@
 #define MAX_DATA_RATE_REGS          30
 
 #define CAMX_CSIPHY_DEV_NAME        "cam-csiphy-driver"
-#define CAM_CSIPHY_RX_CLK_SRC       "cphy_rx_clk_src"
+#define CAM_CSIPHY_RX_CLK_SRC       "cphy_rx_src_clk"
 #define CAM_CSIPHY_TIMER_CLK_SRC    "phytimer_clk_src"
 
 #define CSIPHY_DEFAULT_PARAMS            BIT(0)
@@ -64,7 +64,6 @@
 #define CAM_CSIPHY_MAX_CPHY_LANES            3
 #define CAM_CSIPHY_MAX_CPHY_DPHY_COMBO_LN    3
 #define CAM_CSIPHY_MAX_DATARATE_VARIANTS     3
-#define CSIPHY_QMARGIN_CMN_STATUS_REG_COUNT  11
 
 #define DPHY_LANE_0    BIT(0)
 #define CPHY_LANE_0    BIT(1)
@@ -369,52 +368,29 @@ struct csiphy_work_queue {
  *
  * @cdr_tolerance       : cdr tolerance
  * @tolerance_op_type   : if tolerance needs to be added/subtracted
+ * @cdr_config_ptr      : Ptr to the cmd buffer, in which
+ *                        configured CDR values will be
  *                        published
  * @cdr_sweep_enabled   : cdr sweep enabled
  */
 struct cam_csiphy_dev_cdr_sweep_params {
 	uint32_t  cdr_tolerance;
 	uint32_t  tolerance_op_type;
+	uint32_t *cdr_config_ptr;
 	bool      cdr_sweep_enabled;
 };
 
 /**
- * struct csiphy_qmargin_csid_output
+ * struct cam_csiphy_dev_aux_setting_params
  *
- * @csi2_rx_status       : RX status register value of CSID PHY is
- *                         connected to
- * @csi2_total_crc_err   : Total CRC errors seen by CSID while
- *                         streaming
- * @csi2_total_pkts_rcvd : Total packets received by CSID while
- *                         streaming
- * @csi2_err_seen        : If CSID receiver encountered error(s)
- *                         while streaming
- * @epd_enabled          : If EPD was enabled for stream
+ * @aux_config_ptr      : Ptr to the cmd buffer, in which
+ *                        auxiliary settings that are enabled for different
+ *                        data rates will be published
+ * @aux_mem_update_en   : Set if aux mem buffer provided
  */
-struct csiphy_qmargin_csid_output {
-	uint32_t csi2_rx_status;
-	uint32_t csi2_total_crc_err;
-	uint32_t csi2_total_pkts_rcvd;
-	bool csi2_err_seen;
-	bool epd_enabled;
-};
-
-/**
- * struct csiphy_qmargin_sweep_data
- *
- * @qmargin_csid_output         : Set of CSID register values sent over
- *                                by CSID through cam_subdev_notify_message
- * @cdr_regs                    : Default CDR values needed by Qmargin
- * @csiphy_qmargin_output_regs  : Register values needed by Qmargin to
- *                                determine sweep results
- * @bw                          : BW at which PHY is streaming at
- */
-struct csiphy_qmargin_sweep_data {
-	struct csiphy_qmargin_csid_output qmargin_csid_output;
-	struct csiphy_reg_t cdr_regs[CAM_CSIPHY_MAX_CPHY_LANES];
-	unsigned int csiphy_qmargin_output_regs[
-		CSIPHY_QMARGIN_CMN_STATUS_REG_COUNT];
-	uint64_t bw;
+struct cam_csiphy_dev_aux_setting_params {
+	uint32_t *aux_config_ptr;
+	bool      aux_mem_update_en;
 };
 
 /**
@@ -440,12 +416,11 @@ struct csiphy_qmargin_sweep_data {
  * @csiphy_info                : Sensor specific csiphy info
  * @soc_info                   : SOC information
  * @current_data_rate          : Data rate in mbps
- * @curr_clk_vote_level        : Currently applied clock vote level
  * @csiphy_cpas_cp_reg_mask    : Secure csiphy lane mask
  * @ops                        : KMD operations
  * @crm_cb                     : Callback API pointers
  * @cdr_params                 : CDR sweep params
- * @qmargin_data               : Qmargin params
+ * @aux_params                 : AUX settings buffer params
  * @prgm_cmn_reg_across_csiphy : Flag to decide if com settings need to be programmed for all PHYs
  * @en_common_status_reg_dump  : Debugfs flag to enable common status register dump
  * @en_lane_status_reg_dump    : Debugfs flag to enable cphy/dphy lane status dump
@@ -477,13 +452,12 @@ struct csiphy_device {
 					CSIPHY_MAX_INSTANCES_PER_PHY];
 	struct cam_hw_soc_info                   soc_info;
 	uint64_t                                 current_data_rate;
-	enum cam_vote_level                      curr_clk_vote_level;
 	uint64_t                                 csiphy_cpas_cp_reg_mask[
 					CSIPHY_MAX_INSTANCES_PER_PHY];
 	struct cam_req_mgr_kmd_ops               ops;
 	struct cam_req_mgr_crm_cb               *crm_cb;
 	struct cam_csiphy_dev_cdr_sweep_params   cdr_params;
-	struct csiphy_qmargin_sweep_data         qmargin_data;
+	struct cam_csiphy_dev_aux_setting_params aux_params;
 	bool                                     prgm_cmn_reg_across_csiphy;
 	bool                                     en_common_status_reg_dump;
 	bool                                     en_lane_status_reg_dump;

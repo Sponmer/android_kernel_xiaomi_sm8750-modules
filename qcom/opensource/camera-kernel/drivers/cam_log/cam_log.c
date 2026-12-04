@@ -90,9 +90,6 @@ static void dump(void) {
 }
 
 static long cameralog_ioctl(struct file *filp, unsigned int cmd,  unsigned long arg) {
-    long result = 0;
-
-    mutex_lock(&camlog_message_lock);
     pr_debug(" cameralog_ioctl! %u  %lu\n", cmd,  arg);
     switch (cmd) {
         case IOCTL_CMD_LOG_SWITCH:
@@ -123,8 +120,7 @@ static long cameralog_ioctl(struct file *filp, unsigned int cmd,  unsigned long 
             {
                 int data;
                 if (copy_from_user(&data, (int *)arg, sizeof(int))) {
-                    result = -EFAULT;
-                    goto out;
+                    return -EFAULT;
                 }
                 debugLevel = data;
             }
@@ -133,27 +129,22 @@ static long cameralog_ioctl(struct file *filp, unsigned int cmd,  unsigned long 
             {
                 int len = kfifo_len(&message_kfifo);
                 if (copy_to_user((int *)arg, &len, sizeof(int))) {
-                    result = -EFAULT;
-                    goto out;
+                    return -EFAULT;
                 }
             }
             break;
         case IOCTL_CMD_READ_LAST_MSG:
             {
                 if (copy_to_user((char *)arg, s_last_message, strlen(s_last_message) + 1)) {
-                    result = -EFAULT;
-                    goto out;
+                    return -EFAULT;
                 }
             }
             break;
         default:
-            result = -ENOTTY;
-            break;
+            return -ENOTTY;
     }
 
-out:
-    mutex_unlock(&camlog_message_lock);
-    return result;
+    return 0;
 }
 static int cameralog_open(struct inode *inode, struct file *filp) {
     pr_debug(" cameralog_open!\n");
@@ -179,7 +170,7 @@ static ssize_t cameralog_read(struct file *fp, char __user *buff,  size_t length
         pr_debug("cameralog_read  kfifo len:%lu",  kfifo_len(&message_kfifo)/sizeof(struct camlog_dev ));
     }
 
-    ret = kfifo_out_peek(&message_kfifo, &s_read_buf, sizeof(struct camlog_dev ));
+    ret = kfifo_out(&message_kfifo, &s_read_buf, sizeof(struct camlog_dev ));
     if (ret != sizeof(struct camlog_dev ) ) {
         if(debugLevel > 0) {
             pr_debug("cameralog_read: not read anything from kfifo %d  expect:%lu\n", ret, sizeof(struct camlog_dev ));
@@ -188,17 +179,10 @@ static ssize_t cameralog_read(struct file *fp, char __user *buff,  size_t length
         return 0;
     }
 
-    message_len = strnlen(s_read_buf.m_camlog_message, MESSAGE_MAX);
-    if (message_len > length) {
-        mutex_unlock(&camlog_message_lock);
-        return -EMSGSIZE;
-    }
-    ret = kfifo_out(&message_kfifo, &s_read_buf, sizeof(s_read_buf));
-    if (ret != sizeof(s_read_buf)) {
-        mutex_unlock(&camlog_message_lock);
-        return -EIO;
-    }
-    if ( message_len <= 0 )  {
+    message_len =  strlen(s_read_buf.m_camlog_message);
+    if ( message_len > 0 )  {
+        s_read_buf.m_camlog_message[message_len - 1] = '\n';
+    } else {
         mutex_unlock(&camlog_message_lock);
         return 0;
     }
@@ -210,8 +194,6 @@ static ssize_t cameralog_read(struct file *fp, char __user *buff,  size_t length
 
     if (ret == 0)    {
          bytes_read = message_len;
-    } else {
-        bytes_read = -EFAULT;
     }
     if(debugLevel > 0) {
         pr_debug("cameralog_read return len:%zd", bytes_read );
@@ -230,7 +212,7 @@ EXPORT_SYMBOL(camlog_send_message);
 *
 * @return number of bytes actually written
 */
-static ssize_t cameralog_write(struct file *fp, const char __user *buff,   size_t length, loff_t *ppos)
+static ssize_t cameralog_write(struct file *fp, const char *buff,   size_t length, loff_t *ppos)
 {
     int ret = 0;
     ssize_t bytes_wirte = 0;
@@ -246,11 +228,7 @@ static ssize_t cameralog_write(struct file *fp, const char __user *buff,   size_
     memset(&s_write_buf, 0 , sizeof(struct camlog_dev));
 
     valid_len =  length >= MESSAGE_MAX?MESSAGE_MAX - 1:length;
-    ret = copy_from_user(s_write_buf.m_camlog_message, buff, valid_len);
-    if (ret) {
-        mutex_unlock(&camlog_message_lock);
-        return -EFAULT;
-    }
+    ret = copy_from_user(s_write_buf.m_camlog_message, buff,  valid_len);
     if (0 == ret)
     {
         bytes_wirte = strlen(s_write_buf.m_camlog_message);
@@ -285,7 +263,7 @@ static ssize_t cameralog_write(struct file *fp, const char __user *buff,   size_
     }
     s_last_caller_uid = from_kuid(&init_user_ns, caller_task->cred->uid);
     s_last_caller_pid = task_pid_nr(caller_task);
-    strscpy(s_last_message, s_write_buf.m_camlog_message, sizeof(s_last_message));
+    strncpy(s_last_message, s_write_buf.m_camlog_message, bytes_wirte);
     if(debugLevel > 0) {
         pr_debug("cameralog message kfifo   len:%d" , kfifo_len(&message_kfifo));
     }
@@ -325,35 +303,29 @@ static unsigned int camlog_major;
 static int __init cameralog_init(void)
 {
     struct device *device;
-    int ret;
-
-    mutex_init(&camlog_message_lock);
-    init_waitqueue_head(&camlog_is_not_empty);
-    ret = kfifo_alloc(&message_kfifo, KFIFO_COUNT * sizeof(struct camlog_dev), GFP_KERNEL);
-    if (ret)
+    int ret = 0;
+    ret = kfifo_alloc(&message_kfifo, KFIFO_COUNT*sizeof(struct camlog_dev), GFP_KERNEL);
+    if (ret) {
+        printk(KERN_ERR "cameralog message kfifo: Failed to allocate kfifo\n");
         return ret;
-    ret = register_chrdev(0, CAMLOG_DEV_NAME, &cameralog_fops);
-    if (ret < 0)
-        goto err_fifo;
-    camlog_major = ret;
-    camlog_class = class_create(CAMLOG_DEV_NAME);
+    }
+    camlog_major = register_chrdev(0, CAMLOG_DEV_NAME, &cameralog_fops);
+    camlog_class=class_create(CAMLOG_DEV_NAME);
     if (IS_ERR(camlog_class)) {
-        ret = PTR_ERR(camlog_class);
-        goto err_chrdev;
+         unregister_chrdev(camlog_major,  CAMLOG_DEV_NAME);
+        pr_warn("Failed to create class.\n");
+        return PTR_ERR(camlog_class);
     }
     devt = MKDEV(camlog_major, 0);
-    device = device_create(camlog_class, NULL, devt, NULL, CAMLOG_DEV_NAME);
+    device = device_create(camlog_class, NULL, devt,
+                NULL, CAMLOG_DEV_NAME);
     if (IS_ERR(device)) {
-        ret = PTR_ERR(device);
-        class_destroy(camlog_class);
-        goto err_chrdev;
+        pr_err("error while trying to create %s\n",CAMLOG_DEV_NAME);
+        return -EINVAL;
     }
+    mutex_init(&camlog_message_lock);
+    init_waitqueue_head(&camlog_is_not_empty);
     return 0;
-err_chrdev:
-    unregister_chrdev(camlog_major, CAMLOG_DEV_NAME);
-err_fifo:
-    kfifo_free(&message_kfifo);
-    return ret;
 }
 module_init(cameralog_init);
 static void __exit cameralog_exit(void)

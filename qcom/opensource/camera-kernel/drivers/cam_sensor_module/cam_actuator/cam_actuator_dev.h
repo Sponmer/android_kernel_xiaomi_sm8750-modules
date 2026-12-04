@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2019, 2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 
@@ -103,8 +103,6 @@ struct actuator_intf_params {
  * @act_info: Sensor query cap structure
  * @of_node: Node ptr
  * @last_flush_req: Last request to flush
- * @read_buf_list         : Actuator register read cmd buffer handle list
- * @read_buf_lock         : Actuator register read cmd buffer mutex
  * @cci_debug: Sensor debugfs info and entry
  */
 struct cam_actuator_ctrl_t {
@@ -125,8 +123,6 @@ struct cam_actuator_ctrl_t {
 	struct cam_actuator_query_cap act_info;
 	struct actuator_intf_params bridge_intf;
 	uint32_t last_flush_req;
-	struct list_head read_buf_list;
-	struct mutex read_buf_lock;
 	/* xiaomi add for cci debug start */
 	void *cci_debug;
 	struct cam_actuator_parklens_ctrl_t parklens_ctrl;

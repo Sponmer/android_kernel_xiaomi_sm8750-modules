@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2020-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/iopoll.h>
@@ -130,11 +130,9 @@ static void cam_ife_csid_ver2_print_debug_reg_status(
 	struct cam_isp_resource_node    *res);
 
 static int cam_ife_csid_ver2_print_hbi_vbi(
-	struct cam_ife_csid_ver2_hw  *csid_hw);
+	struct cam_ife_csid_ver2_hw  *csid_hw,
+	struct cam_isp_resource_node *res);
 
-static void cam_ife_csid_ver2_maskout_all_irqs(
-	struct cam_ife_csid_ver2_hw *csid_hw,
-	struct cam_csid_hw_stop_args *csid_stop);
 
 static void cam_ife_csid_ver2_reset_csid_params(struct cam_ife_csid_ver2_hw *csid_hw)
 {
@@ -1025,14 +1023,13 @@ static int cam_ife_csid_ver2_mc_top_half(
 
 	th_payload->is_comp_irq = true;
 	rc = cam_ife_csid_ver2_path_top_half(evt_id, th_payload);
+	evt_payload = (struct cam_ife_csid_ver2_evt_payload *)th_payload->evt_payload_priv;
+	evt_payload->is_mc = true;
 
 	if (rc) {
 		CAM_ERR(CAM_ISP, "Multi context top half fail");
 		return rc;
 	}
-
-	evt_payload = (struct cam_ife_csid_ver2_evt_payload *)th_payload->evt_payload_priv;
-	evt_payload->is_mc = true;
 
 	return 0;
 }
@@ -1481,6 +1478,11 @@ static inline int cam_ife_csid_ver2_rx_err_process_top_half(
 	int                                                   discard_frame_count;
 	const uint64_t                                       *evt_bitmap = NULL;
 	const uint8_t                                        *bit_pos = NULL;
+	// XIAOMI ADD: FeatureAutoEQ
+	u8 phy_index = 0;
+	struct cam_hw_soc_info                           *soc_info;
+	soc_info = &csid_hw->hw_info->soc_info;
+	// END: FeatureAutoEQ
 
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
 				csid_hw->core_info->csid_reg;
@@ -1535,22 +1537,35 @@ static inline int cam_ife_csid_ver2_rx_err_process_top_half(
 			(*status & BIT(bit_pos[CAM_IFE_CSID_RX_ERROR_CRC]))) {
 			count_mipi_error(csid_hw->res_type); //add by xiaomi
 			csid_hw->counters.crc_error_irq_count++;
-			if (csid_hw->counters.crc_error_irq_count > csid_hw->crc_error_threshold)
+			if (csid_hw->counters.crc_error_irq_count > csid_hw->crc_error_threshold) {
 				CAM_ERR(CAM_ISP,
 					"CSID[%u] Recoverable CRC Error Count: %u, CRC Error threshold: %u",
 					csid_hw->hw_intf->hw_idx,
 					csid_hw->counters.crc_error_irq_count,
 					csid_hw->crc_error_threshold);
 
-			// XIAOMI ADD: enableForceFullRecoveryForCRC
-			if (cam_csiphy_xm_data.crc_force_full_recovery ==
-				XM_CSIPHY_CRC_FORCE_FULL_RECOVERY_ENABLE) {
-				csid_hw->crc_error_threshold = 0;
-				csid_hw->counters.crc_error_irq_count = csid_hw->crc_error_threshold + 1;
-				cam_csiphy_xm_data.crc_occurred = 1;
-				CAM_ERR(CAM_ISP, "PHY_CRC_ERROR: Long pkt payload CRC mismatch %d", *status);
+				// XIAOMI ADD: enableForceFullRecoveryForCRC
+				CAM_INFO(CAM_ISP, "PHY_CRC_ERROR: Long pkt payload CRC mismatch %d", *status);
+				if (cam_csiphy_xm_data.crc_force_full_recovery ==
+					XM_CSIPHY_CRC_FORCE_FULL_RECOVERY_ENABLE) {
+					csid_hw->crc_error_threshold = 0;
+					csid_hw->counters.crc_error_irq_count = csid_hw->crc_error_threshold + 1;
+					cam_csiphy_xm_data.crc_occurred = 1;
+				}
+				// END: enableForceFullRecoveryForCRC
+
+				// XIAOMI ADD: FeatureAutoEQ
+				phy_index = csid_hw->res_type - 0x4001;
+				if (phy_index >= 0 && phy_index < MAX_CSIPHY) {
+					soc_info->phy_cfg_current_index[phy_index]++;
+					if (soc_info->phy_cfg_current_index[phy_index] >= 0xF) {
+						soc_info->phy_cfg_current_index[phy_index] = 0xF;
+					}
+					XM_MIPI_KMD_SET_CTRL_FLAG_VAL(phy_index, soc_info->phy_cfg_current_index[phy_index]);
+				}
+				CAM_INFO(CAM_ISP, "PHY_CRC_ERROR phy_index[%d], flag[0x%08x]", phy_index, xm_mipi_kmd_setting);
+				// END: FeatureAutoEQ
 			}
-			// END: enableForceFullRecoveryForCRC
 		}
 
 		if ((csid_hw->counters.error_irq_count > CAM_IFE_CSID_MAX_ERR_COUNT) ||
@@ -1880,7 +1895,7 @@ static void cam_ife_csid_ver2_read_debug_err_vectors(
 	int i, j, k;
 	uint64_t timestamp;
 	uint32_t temp, debug_vec_error_reg[CAM_IFE_CSID_DEBUG_VEC_ERR_REGS] = {0};
-	uint8_t log_buf[CAM_IFE_CSID_LOG_BUF_LEN] = {0};
+	uint8_t log_buf[CAM_IFE_CSID_LOG_BUF_LEN];
 	size_t len = 0;
 	struct cam_ife_csid_ver2_reg_info  *csid_reg;
 	struct cam_hw_soc_info             *soc_info;
@@ -1987,8 +2002,6 @@ static int cam_ife_csid_ver2_handle_event_err(
 	evt.in_core_idx =
 		cam_ife_csid_ver2_input_core_to_hw_idx(csid_hw->top_cfg.input_core_type);
 
-	cam_ife_csid_ver2_print_hbi_vbi(csid_hw);
-
 	cam_ife_csid_ver2_print_camif_timestamps(csid_hw);
 
 	cam_ife_csid_ver2_read_debug_err_vectors(csid_hw);
@@ -2020,9 +2033,7 @@ static int cam_ife_csid_ver2_rx_err_process_bottom_half(
 	uint32_t                                         irq_reg_val = payload->irq_reg_val;
 	int                                         	 phy_idx = 0;
 	// XIAOMI ADD: FeatureAutoEQ
-	const char *p = NULL;
 	u8 phy_index = 0;
-	int ret = 0;
 	// END: FeatureAutoEQ
 
 	soc_info = &csid_hw->hw_info->soc_info;
@@ -2281,20 +2292,6 @@ static int cam_ife_csid_ver2_rx_err_process_bottom_half(
 			count_ife_error(phy_idx);
 			record_crc_error(phy_idx);
 			count_mipi_error(csid_hw->res_type);
-
-			// XIAOMI ADD: FeatureAutoEQ
-			p = soc_info->dev->of_node->name;
-			p += strlen(soc_info->dev->of_node->name) - 1;
-			if (p) {
-				ret = kstrtou8(p, 0, &phy_index);
-				CAM_INFO(CAM_ISP, "PHY_CRC_ERROR phy_index[%d], ret %d", phy_index, ret);
-				soc_info->phy_cfg_current_index[phy_index]++;
-				if (soc_info->phy_cfg_current_index[phy_index] >= 0xF) {
-					soc_info->phy_cfg_current_index[phy_index] = 0xF;
-				}
-				XM_MIPI_KMD_SET_CTRL_FLAG_VAL(phy_index, soc_info->phy_cfg_current_index[phy_index]);
-			}
-			// END: FeatureAutoEQ
 			/* add by xiaomi end */
 		}
 
@@ -2358,6 +2355,18 @@ static int cam_ife_csid_ver2_rx_err_process_bottom_half(
 
 				CAM_ERR(CAM_ISP, "CSID[%u] Partly fatal errors: %s",
 					csid_hw->hw_intf->hw_idx, log_buf);
+
+				// XIAOMI ADD: FeatureAutoEQ
+				phy_index = csid_hw->res_type - 0x4001;
+				if (phy_index > 0 && phy_index < MAX_CSIPHY) {
+					soc_info->phy_cfg_current_index[phy_index]++;
+					if (soc_info->phy_cfg_current_index[phy_index] >= 0xF) {
+						soc_info->phy_cfg_current_index[phy_index] = 0xF;
+					}
+					XM_MIPI_KMD_SET_CTRL_FLAG_VAL(phy_index, soc_info->phy_cfg_current_index[phy_index]);
+				}
+				CAM_INFO(CAM_ISP, "PHY_CRC_ERROR phy_index[%d], flag[0x%08x]", phy_index, xm_mipi_kmd_setting);
+				// END: FeatureAutoEQ
 			}
 		}
 		count_mipi_error(csid_hw->res_type);//add by xiaomi
@@ -2597,7 +2606,7 @@ void cam_ife_csid_ver2_print_illegal_programming_irq_status(
 		vc[CAM_IFE_CSID_MAX_VALID_VC_NUM], dt[CAM_IFE_CSID_MULTI_VC_DT_GRP_MAX];
 	int i;
 	size_t len = 0;
-	uint8_t log_buf[100] = {0};
+	uint8_t log_buf[100];
 
 	csid_reg = csid_hw->core_info->csid_reg;
 	path_cfg = (struct cam_ife_csid_ver2_path_cfg *)res->res_priv;
@@ -3082,7 +3091,7 @@ void cam_ife_csid_ver2_print_format_measure_info(
 		actual_frame &
 		csid_reg->cmn_reg->format_measure_width_mask_val);
 
-	cam_ife_csid_ver2_print_hbi_vbi(csid_hw);
+	cam_ife_csid_ver2_print_hbi_vbi(csid_hw, res);
 
 	/* AUX settings update to phy for pix and line count errors */
 	data_idx = (int)(csid_hw->rx_cfg.phy_sel - csid_reg->cmn_reg->phy_sel_base_idx);
@@ -3108,7 +3117,6 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 	struct cam_hw_info                           *hw_info;
 	struct cam_ife_csid_ver2_path_cfg            *path_cfg;
 	struct cam_isp_sof_ts_data                    sof_and_boot_time;
-	struct cam_csid_hw_stop_args                 csid_stop;
 	const uint8_t                               **irq_reg_tag;
 	uint32_t                                      irq_status_ipp;
 	uint32_t                                      err_mask;
@@ -3236,12 +3244,6 @@ static int cam_ife_csid_ver2_ipp_bottom_half(
 		if (out_of_sync_fatal)
 			err_type = CAM_ISP_HW_ERROR_CSID_SENSOR_FRAME_DROP;
 
-		/* Mask off all the irqs for Fatal errors */
-		if (irq_status_ipp & path_reg->fatal_err_mask) {
-			csid_stop.num_res = 1;
-			csid_stop.node_res = &res;
-			cam_ife_csid_ver2_maskout_all_irqs(csid_hw, &csid_stop);
-		}
 		cam_ife_csid_ver2_handle_event_err(csid_hw,
 			irq_status_ipp, err_type, false, res);
 	}
@@ -3267,7 +3269,6 @@ static int cam_ife_csid_ver2_ppp_bottom_half(
 	struct cam_isp_resource_node                 *res;
 	struct cam_ife_csid_ver2_hw                  *csid_hw = NULL;
 	struct cam_hw_info                           *hw_info;
-	struct cam_csid_hw_stop_args                  csid_stop;
 	uint32_t                                      irq_status_ppp;
 	uint32_t                                      err_mask;
 	uint32_t                                      err_type = 0;
@@ -3322,20 +3323,12 @@ static int cam_ife_csid_ver2_ppp_bottom_half(
 		csid_hw, res, CAM_IFE_CSID_IRQ_REG_PPP,
 		err_mask, irq_status_ppp, payload);
 
-	if (err_type) {
-		/* Mask off all the irqs for Fatal errors */
-		if (irq_status_ppp & path_reg->fatal_err_mask) {
-			csid_stop.num_res = 1;
-			csid_stop.node_res = &res;
-			cam_ife_csid_ver2_maskout_all_irqs(csid_hw, &csid_stop);
-		}
-
+	if (err_type)
 		cam_ife_csid_ver2_handle_event_err(csid_hw,
 			irq_status_ppp,
 			err_type,
 			false,
 			res);
-	}
 unlock:
 	spin_unlock(&csid_hw->lock_state);
 end:
@@ -3356,7 +3349,6 @@ static int cam_ife_csid_ver2_rdi_bottom_half(
 	struct cam_ife_csid_ver2_path_cfg            *path_cfg;
 	struct cam_isp_resource_node                 *res;
 	const struct cam_ife_csid_ver2_path_reg_info *rdi_reg;
-	struct cam_csid_hw_stop_args                  csid_stop;
 	struct cam_hw_info                           *hw_info;
 	uint32_t                                      irq_status_rdi;
 	uint32_t                                      err_mask;
@@ -3428,13 +3420,6 @@ static int cam_ife_csid_ver2_rdi_bottom_half(
 
 	spin_unlock(&csid_hw->lock_state);
 	if (err_type) {
-		/* Mask off all the irqs for Fatal errors */
-		if (irq_status_rdi & rdi_reg->fatal_err_mask) {
-			csid_stop.num_res = 1;
-			csid_stop.node_res = &res;
-			cam_ife_csid_ver2_maskout_all_irqs(csid_hw, &csid_stop);
-		}
-
 		cam_ife_csid_ver2_handle_event_err(csid_hw,
 			irq_status_rdi, err_type, false, res);
 		goto end;
@@ -3718,8 +3703,6 @@ static int cam_ife_csid_ver2_internal_reset(
 			csid_reg->cmn_reg->rst_mode_shift_val);
 
 	cam_io_w_mb(val, mem_base + csid_reg->cmn_reg->reset_cfg_addr);
-	CAM_DBG(CAM_ISP, "CSID[%u] reset_cfg: 0x%x",
-		csid_hw->hw_intf->hw_idx, val);
 	val = 0;
 
 	/*Program the cmd */
@@ -3731,11 +3714,6 @@ static int cam_ife_csid_ver2_internal_reset(
 		val = csid_reg->cmn_reg->rst_cmd_sw_reset_complete_val;
 
 	cam_io_w_mb(val, mem_base + csid_reg->cmn_reg->reset_cmd_addr);
-	CAM_DBG(CAM_ISP, "CSID[%u] reset_cmd: 0x%x",
-		csid_hw->hw_intf->hw_idx, val);
-
-	if (rst_cmd == CAM_IFE_CSID_RESET_CMD_IRQ_CTRL)
-		return 0;
 
 wait_only:
 
@@ -3763,6 +3741,7 @@ int cam_ife_csid_ver2_reset(void *hw_priv,
 	reset   = (struct cam_csid_reset_cfg_args  *)reset_args;
 
 	mutex_lock(&csid_hw->hw_info->hw_mutex);
+
 	switch (reset->reset_type) {
 	case CAM_IFE_CSID_RESET_GLOBAL:
 		rc = cam_ife_csid_ver2_internal_reset(csid_hw,
@@ -3781,13 +3760,6 @@ int cam_ife_csid_ver2_reset(void *hw_priv,
 	case CAM_IFE_CSID_RESET_GLOBAL_HW_ONLY:
 		rc = cam_ife_csid_ver2_internal_reset(csid_hw,
 			CAM_IFE_CSID_RESET_CMD_HW_RST,
-			CAM_IFE_CSID_RESET_LOC_COMPLETE,
-			CAM_CSID_HALT_IMMEDIATELY);
-		break;
-
-	case CAM_IFE_CSID_RESET_GLOBAL_IRQ_CNTRL:
-		rc = cam_ife_csid_ver2_internal_reset(csid_hw,
-			CAM_IFE_CSID_RESET_CMD_IRQ_CTRL,
 			CAM_IFE_CSID_RESET_LOC_COMPLETE,
 			CAM_CSID_HALT_IMMEDIATELY);
 		break;
@@ -4021,12 +3993,12 @@ static int cam_ife_csid_hw_ver2_prepare_config_path_data(
 	struct cam_csid_hw_reserve_resource_args  *reserve,
 	uint32_t cid)
 {
-	int rc, i;
+	int rc = 0, i = 0;
 	const struct cam_ife_csid_ver2_reg_info *csid_reg =
 		(struct cam_ife_csid_ver2_reg_info *)csid_hw->core_info->csid_reg;
 	struct cam_ife_csid_cid_data *cid_data = &csid_hw->cid_data[cid];
 	struct cam_isp_resource_node *res = &csid_hw->path_res[reserve->res_id];
-	const struct cam_ife_csid_ver2_path_reg_info  *path_reg;
+	const struct cam_ife_csid_ver2_path_reg_info  *path_reg = NULL;
 
 	for(i = 0; i < reserve->in_port->num_valid_vc_dt; i++)
 		path_cfg->in_format[i] = reserve->in_port->format[i];
@@ -4164,7 +4136,7 @@ static int cam_ife_csid_hw_ver2_prepare_config_path_data(
 		rc = -EINVAL;
 		CAM_ERR(CAM_ISP, "CSID[%u] Invalid Res id %u",
 			csid_hw->hw_intf->hw_idx, reserve->res_id);
-		goto end;
+		break;
 	}
 
 	rc = cam_ife_csid_ver2_decode_format_validate(csid_hw, res);
@@ -6917,7 +6889,7 @@ int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 		halt_resume_info.do_drv_ops = true;
 	}
 
-	if (halt_resume_info.do_drv_ops) {
+	if (halt_resume_info.do_drv_ops || halt_resume_info.reset_resume_phy) {
 		if (csid_hw->sync_mode != CAM_ISP_HW_SYNC_SLAVE) {
 			halt_resume_info.phy_idx = (csid_hw->rx_cfg.phy_sel - 1);
 			halt_resume_info.lane_cfg = csid_hw->rx_cfg.lane_cfg;
@@ -7097,25 +7069,9 @@ int cam_ife_csid_ver2_start(void *hw_priv, void *args,
 	}
 
 	csid_hw->flags.reset_awaited = false;
-
+	csid_hw->standby_asserted = false;
 end:
 	mutex_unlock(&csid_hw->hw_info->hw_mutex);
-
-	/* Successful starts, release PHY from reset if standby was asserted */
-	if (!rc && start_args->start_only && csid_hw->standby_asserted) {
-		if (csid_hw->sync_mode != CAM_ISP_HW_SYNC_SLAVE) {
-			halt_resume_info.reset_resume_phy = true;
-			halt_resume_info.do_drv_ops = false;
-			halt_resume_info.phy_idx = (csid_hw->rx_cfg.phy_sel - 1);
-			halt_resume_info.lane_cfg = csid_hw->rx_cfg.lane_cfg;
-			halt_resume_info.csid_state = CAM_SUBDEV_PHY_CSID_RESUME;
-			cam_subdev_notify_message(CAM_CSIPHY_DEVICE_TYPE,
-				CAM_SUBDEV_MESSAGE_NOTIFY_HALT_RESUME,
-				(void *)&halt_resume_info);
-			csid_hw->standby_asserted = false;
-		}
-	}
-
 	return rc;
 }
 
@@ -7214,20 +7170,14 @@ int cam_ife_csid_ver2_stop(void *hw_priv,
 		csid_stop->num_res);
 
 	csid_hw->flags.device_enabled = false;
-	csid_hw->standby_asserted = (csid_stop->standby_en &&
-		(csid_hw->sync_mode != CAM_ISP_HW_SYNC_SLAVE));
-
-	/* Mask out all irqs from HW */
-	mutex_lock(&csid_hw->hw_info->hw_mutex);
-	cam_ife_csid_ver2_maskout_all_irqs(csid_hw, csid_stop);
-	mutex_unlock(&csid_hw->hw_info->hw_mutex);
 
 	cam_ife_csid_ver2_send_cdr_sweep_csi2_rx_vals(csid_hw, csid_reg, 0);
 
 	halt_resume_info.do_drv_ops = (csid_hw->hw_info->soc_info.is_clk_drv_en &&
-		csid_hw->is_drv_config_en && (csid_hw->sync_mode != CAM_ISP_HW_SYNC_SLAVE));
+		csid_hw->is_drv_config_en);
 
-	if (likely(halt_resume_info.do_drv_ops)) {
+	csid_hw->standby_asserted = csid_stop->standby_en;
+	if (likely(halt_resume_info.do_drv_ops || halt_resume_info.reset_resume_phy)) {
 		halt_resume_info.phy_idx = (csid_hw->rx_cfg.phy_sel - 1);
 		halt_resume_info.lane_cfg = csid_hw->rx_cfg.lane_cfg;
 		halt_resume_info.csid_state = CAM_SUBDEV_PHY_CSID_HALT;
@@ -7250,29 +7200,17 @@ int cam_ife_csid_ver2_stop(void *hw_priv,
 		reset.reset_type = CAM_IFE_CSID_RESET_GLOBAL_HW_ONLY;
 		cam_ife_csid_ver2_reset(hw_priv, &reset,
 			sizeof(struct cam_csid_reset_cfg_args));
-
-		reset.reset_type = CAM_IFE_CSID_RESET_GLOBAL_IRQ_CNTRL;
-		cam_ife_csid_ver2_reset(hw_priv, &reset,
-			sizeof(struct cam_csid_reset_cfg_args));
-
 		CAM_DBG(CAM_ISP,
-			"CSID:%u global HW and irq reset issued at stop for standby",
+			"CSID:%u global HW reset issued at stop for standby",
 			csid_hw->hw_intf->hw_idx);
-	}
-
-	halt_resume_info.reset_resume_phy = csid_hw->standby_asserted;
-	halt_resume_info.do_drv_ops = false;
-	if (likely(halt_resume_info.reset_resume_phy)) {
-		halt_resume_info.phy_idx = (csid_hw->rx_cfg.phy_sel - 1);
-		halt_resume_info.lane_cfg = csid_hw->rx_cfg.lane_cfg;
-		halt_resume_info.csid_state = CAM_SUBDEV_PHY_CSID_HALT;
-		cam_subdev_notify_message(CAM_CSIPHY_DEVICE_TYPE,
-			CAM_SUBDEV_MESSAGE_NOTIFY_HALT_RESUME,
-			(void *)&halt_resume_info);
 	}
 
 	atomic_set(&csid_hw->discard_frame_per_path, 0);
 	mutex_lock(&csid_hw->hw_info->hw_mutex);
+
+	/* Mask out all irqs from HW */
+	cam_ife_csid_ver2_maskout_all_irqs(csid_hw, csid_stop);
+
 	for (i = 0; i < csid_stop->num_res; i++) {
 		res = csid_stop->node_res[i];
 		rc = cam_ife_csid_ver2_disable_path(false, csid_hw, res);
@@ -7804,20 +7742,26 @@ static int cam_ife_csid_ver2_get_time_stamp(
 }
 
 static int cam_ife_csid_ver2_print_hbi_vbi(
-	struct cam_ife_csid_ver2_hw  *csid_hw)
+	struct cam_ife_csid_ver2_hw  *csid_hw,
+	struct cam_isp_resource_node *res)
 {
-	int i;
-	struct cam_isp_resource_node *res;
-	struct cam_hw_soc_info *soc_info;
+	struct cam_hw_soc_info              *soc_info;
 	const struct cam_ife_csid_ver2_path_reg_info *path_reg = NULL;
 	struct cam_ife_csid_ver2_reg_info *csid_reg;
-	const struct cam_ife_csid_ver2_common_reg_info *cmn_reg = NULL;
 	uint32_t  hbi, vbi;
 
 	csid_reg = (struct cam_ife_csid_ver2_reg_info *)
 			csid_hw->core_info->csid_reg;
-	cmn_reg = csid_reg->cmn_reg;
 	soc_info = &csid_hw->hw_info->soc_info;
+
+	if (res->res_type != CAM_ISP_RESOURCE_PIX_PATH ||
+		res->res_id >= CAM_IFE_PIX_PATH_RES_MAX) {
+		CAM_DBG(CAM_ISP,
+			"CSID[%u] Invalid res_type:%d res [id: %d name: %s]",
+			csid_hw->hw_intf->hw_idx, res->res_type,
+			res->res_id, res->res_name);
+		return -EINVAL;
+	}
 
 	if (csid_hw->hw_info->hw_state != CAM_HW_STATE_POWER_UP) {
 		CAM_ERR(CAM_ISP, "CSID[%u] Invalid dev state :%d",
@@ -7826,27 +7770,21 @@ static int cam_ife_csid_ver2_print_hbi_vbi(
 		return -EINVAL;
 	}
 
-	for (i = CAM_IFE_PIX_PATH_RES_RDI_0; i < CAM_IFE_PIX_PATH_RES_MAX; i++) {
-		res = &csid_hw->path_res[i];
-		if (res->res_state != CAM_ISP_RESOURCE_STATE_STREAMING)
-			continue;
-
-		path_reg = csid_reg->path_reg[res->res_id];
-		if (!path_reg) {
-			CAM_ERR(CAM_ISP, "CSID:%u invalid res %d",
-				csid_hw->hw_intf->hw_idx, res->res_id);
-			return -EINVAL;
-		}
-		hbi = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			path_reg->format_measure1_addr);
-		vbi = cam_io_r_mb(soc_info->reg_map[0].mem_base +
-			path_reg->format_measure2_addr);
-		CAM_INFO(CAM_ISP,
-			"CSID[%u] Resource[id:%d, name:%s, min_hbi: %d max_hbi: %d cycles, vbi: %d cycles]",
-			csid_hw->hw_intf->hw_idx, res->res_id, res->res_name,
-			(hbi & cmn_reg->format_measure_min_hbi_mask),
-			(hbi >> cmn_reg->format_measure_max_hbi_shift), vbi);
+	path_reg = csid_reg->path_reg[res->res_id];
+	if (!path_reg) {
+		CAM_ERR(CAM_ISP, "CSID:%u invalid res %d",
+			csid_hw->hw_intf->hw_idx, res->res_id);
+		return -EINVAL;
 	}
+
+	hbi = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+		path_reg->format_measure1_addr);
+	vbi = cam_io_r_mb(soc_info->reg_map[0].mem_base +
+		path_reg->format_measure2_addr);
+
+	CAM_INFO_RATE_LIMIT(CAM_ISP,
+		"CSID[%u] Resource[id:%d, name:%s, hbi: %d cycles, vbi: %d cycles]",
+		csid_hw->hw_intf->hw_idx, res->res_id, res->res_name, hbi, vbi);
 
 	return 0;
 }
@@ -8107,12 +8045,11 @@ static int cam_ife_csid_ver2_dump_crop_reg(
 	csid_hw = (struct cam_ife_csid_ver2_hw *)hw_info->core_info;
 
 	spin_lock(&csid_hw->lock_state);
-	if ((csid_hw->hw_info->hw_state != CAM_HW_STATE_POWER_UP) ||
-		(*path_id >= CAM_IFE_PIX_PATH_RES_MAX)) {
+	if (csid_hw->hw_info->hw_state != CAM_HW_STATE_POWER_UP ||
+		*path_id >= CAM_IFE_PIX_PATH_RES_MAX || *path_id < 0) {
 		CAM_ERR(CAM_ISP, "CSID[%u] Invalid dev state :%d or path_id :%u",
 			csid_hw->hw_intf->hw_idx,
-			csid_hw->hw_info->hw_state,
-			*path_id);
+			csid_hw->hw_info->hw_state);
 		spin_unlock(&csid_hw->lock_state);
 		return -EINVAL;
 	}
@@ -8716,6 +8653,7 @@ static int cam_ife_csid_ver2_process_cmd(void *hw_priv,
 	int rc = 0;
 	struct cam_ife_csid_ver2_hw          *csid_hw;
 	struct cam_hw_info                   *hw_info;
+	struct cam_isp_resource_node         *res = NULL;
 
 	if (!hw_priv || !cmd_args) {
 		CAM_ERR(CAM_ISP, "CSID: Invalid arguments");
@@ -8730,8 +8668,11 @@ static int cam_ife_csid_ver2_process_cmd(void *hw_priv,
 		rc = cam_ife_csid_ver2_get_time_stamp(csid_hw, cmd_args);
 
 		if (csid_hw->debug_info.debug_val &
-			CAM_IFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO)
-			cam_ife_csid_ver2_print_hbi_vbi(csid_hw);
+				CAM_IFE_CSID_DEBUG_ENABLE_HBI_VBI_INFO) {
+			res = ((struct cam_csid_get_time_stamp_args *)
+				cmd_args)->node_res;
+			cam_ife_csid_ver2_print_hbi_vbi(csid_hw, res);
+		}
 
 		/* Reset CRC error count during SOF */
 		csid_hw->counters.crc_error_irq_count = 0;

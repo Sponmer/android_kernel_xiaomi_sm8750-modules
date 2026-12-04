@@ -70,7 +70,7 @@ static long cam_actuator_subdev_ioctl(struct v4l2_subdev *sd,
 		rc = cam_actuator_driver_cmd(a_ctrl, arg);
 		if (rc) {
 			if (rc == -EBADR)
-				CAM_INFO(CAM_ACTUATOR,
+				CAM_DBG(CAM_ACTUATOR,
 					"Failed for driver_cmd: %d, it has been flushed",
 					rc);
 			else
@@ -291,17 +291,6 @@ static int cam_actuator_i2c_component_bind(struct device *dev,
 	a_ctrl->parklens_ctrl.parklens_thread = NULL;
 	/* xiaomi add end */
 
-	/* xiaomi add for cci debug start */
-	rc = cam_cci_dev_create_debugfs_entry(a_ctrl->device_name,
-		a_ctrl->soc_info.index, CAM_ACTUATOR_NAME,
-		&a_ctrl->io_master_info, CCI_MASTER_MAX,
-		&a_ctrl->cci_debug);
-	if (rc) {
-		CAM_WARN(CAM_ACTUATOR, "debugfs creation failed");
-		rc = 0;
-	}
-	/* xiaomi add for cci debug end */
-
 	return rc;
 
 unreg_subdev:
@@ -340,9 +329,6 @@ static void cam_actuator_i2c_component_unbind(struct device *dev,
 	cam_actuator_shutdown(a_ctrl);
 	mutex_unlock(&(a_ctrl->actuator_mutex));
 	cam_unregister_subdev(&(a_ctrl->v4l2_dev_str));
-	/* xiaomi add for cci debug start */
-	cam_cci_dev_remove_debugfs_entry((void *)a_ctrl->cci_debug);
-	/* xiaomi add for cci debug end */
 
 	/*Free Allocated Mem */
 	CAM_MEM_FREE(a_ctrl->i2c_data.per_frame);

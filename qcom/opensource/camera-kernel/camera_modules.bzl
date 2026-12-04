@@ -255,10 +255,45 @@ def _define_module(target, variant):
         kernel_build = "//vendor/qcom/kernel:{}".format(tv),
     )
 
+    ddk_module(
+        name = "{}_cameralog".format(tv),
+        out = "cameralog.ko",
+        srcs = [
+            "drivers/cam_log/cam_log.c",
+        ],
+        deps = deps,
+        kernel_build = "//vendor/qcom/kernel:{}".format(tv),
+    )
+    ddk_module(
+        name = "{}_cameramsger".format(tv),
+        out = "cameramsger.ko",
+        srcs = [
+            "drivers/cam_msger/cam_msger.c",
+            "drivers/cam_msger/cam_mm.c",
+            "drivers/cam_msger/cam_sched.c",
+            "drivers/cam_msger/cam_pid.c",
+            "drivers/cam_msger/cam_binder.c",
+            "drivers/cam_msger/cam_msger_common.c",
+        ],
+        deps = deps,
+        kernel_build = "//vendor/qcom/kernel:{}".format(tv),
+    )
+    ddk_module(
+        name = "{}_mi_cam".format(tv),
+        out = "mi_cam.ko",
+        srcs = [
+            "drivers/mi_cam/mi_cam.c",
+        ],
+        deps = deps,
+        kernel_build = "//vendor/qcom/kernel:{}".format(tv),
+    )
     copy_to_dist_dir(
         name = "{}_camera_dist".format(tv),
         data = [
             ":{}_camera".format(tv),
+            ":{}_mi_cam".format(tv),
+            ":{}_cameramsger".format(tv),
+            ":{}_cameralog".format(tv),
         ],
         dist_dir = "out/target/product/{}/dlkm/lib/modules/".format(target),
         flat = True,

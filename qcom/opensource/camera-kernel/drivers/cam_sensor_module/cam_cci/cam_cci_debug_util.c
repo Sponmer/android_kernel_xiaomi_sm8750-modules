@@ -124,7 +124,7 @@ DEFINE_DEBUGFS_ATTRIBUTE(cam_cci_debug_data_type,
 static ssize_t cam_cci_debug_range_read(struct file *file,
 	char __user *user_buf, size_t count, loff_t *ppos)
 {
-	char buf[DEBUGFS_STR_MAX_SIZE];
+	char    *buf;
 	ssize_t  rc;
 	struct cam_cci_debug *cci_dbg =
 		(struct cam_cci_debug *) file->private_data;
@@ -132,12 +132,17 @@ static ssize_t cam_cci_debug_range_read(struct file *file,
 	if (!cci_dbg)
 		return -EINVAL;
 
-	rc = scnprintf(buf, sizeof(buf), "0x%.*x - 0x%.*x\n",
+	buf = kzalloc(count, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	rc = snprintf(buf, count, "0x%.*x - 0x%.*x\n",
 		cci_dbg->reg_addr_type * 2, cci_dbg->min_reg_addr,
 		cci_dbg->reg_addr_type * 2, cci_dbg->max_reg_addr);
 
 	rc = simple_read_from_buffer(user_buf, count, ppos, buf, rc);
 
+	kfree(buf);
 	return rc;
 }
 
@@ -227,7 +232,7 @@ static int __cam_cci_debug_cci_read_seq(struct camera_io_master *io_master_info,
 		return rc;
 	}
 
-	rc = camera_io_dev_read_seq(io_master_info, start, data,
+	rc = cam_camera_cci_i2c_read_seq(io_master_info->cci_client, start, data,
 		addr_type, data_type, end - start + 1);
 	if (rc < 0) {
 		CAM_ERR(MI_DEBUG, "Sequential read from cci master%d failed",
@@ -604,9 +609,9 @@ int cam_cci_dev_create_debugfs_entry(char *dev_name,
 		return -ENOMEM;
 	}
 
-	cci_dbg->name           = dev_name;
-	cci_dbg->index          = dev_index;
-	cci_dbg->type           = dev_type;
+	cci_dbg->name  = dev_name;
+	cci_dbg->index = dev_index;
+	cci_dbg->type  = dev_type;
 	cci_dbg->io_master_info = io_master_info;
 	cci_dbg->min_reg_addr   = MIN_DEV_REG_ADDR;
 	cci_dbg->max_reg_addr   = MAX_DEV_TYPE_WORD;
@@ -631,52 +636,25 @@ int cam_cci_dev_create_debugfs_entry(char *dev_name,
 		goto end;
 	}
 
-	if (io_master_info->cci_client) {
-		snprintf(debugfs_name, DEBUGFS_NAME_MAX_SIZE, "cci%d",
-			io_master_info->cci_client->cci_device);
-		dbgfileptr = debugfs_lookup(debugfs_name, dbgfileptr);
-		if (!dbgfileptr) {
-			CAM_ERR(MI_DEBUG, "%s: cci master debugfs dir lookup failed");
-			rc = -ENOENT;
-			goto end;
-		}
-		cci_dbg->parent_entry = dbgfileptr;
+	snprintf(debugfs_name, DEBUGFS_NAME_MAX_SIZE, "cci%d",
+		io_master_info->cci_client->cci_device);
+	dbgfileptr = debugfs_lookup(debugfs_name, dbgfileptr);
+	if (!dbgfileptr) {
+		CAM_ERR(MI_DEBUG, "%s: cci master debugfs dir lookup failed");
+		rc = -ENOENT;
+		goto end;
+	}
+	cci_dbg->parent_entry = dbgfileptr;
 
-		snprintf(debugfs_name, DEBUGFS_NAME_MAX_SIZE, "%s%u",
-			dev_type, dev_index);
-		dbgfileptr = debugfs_create_dir(debugfs_name, dbgfileptr);
-		if (!dbgfileptr) {
-			CAM_ERR(MI_DEBUG, "%s: cci device debugfs dir creation fail",
-				dev_type);
-			rc = -ENOENT;
-			goto end;
-		}
-	} else if (io_master_info->qup_client) {
-		snprintf(debugfs_name, DEBUGFS_NAME_MAX_SIZE, "qup");
-		dbgfileptr = debugfs_lookup(debugfs_name, dbgfileptr);
-		if (!dbgfileptr) {
-			CAM_ERR(MI_DEBUG, "%s: qup master debugfs dir lookup failed");
-			rc = -ENOENT;
-			goto end;
-		}
-		cci_dbg->parent_entry = dbgfileptr;
-
-		snprintf(debugfs_name, DEBUGFS_NAME_MAX_SIZE, "%s%u",
-			dev_type, dev_index);
-		dbgfileptr = debugfs_create_dir(debugfs_name, dbgfileptr);
-		if (!dbgfileptr) {
-			CAM_ERR(MI_DEBUG, "%s: qup device debugfs dir creation fail",
-				dev_type);
-			rc = -ENOENT;
-			goto end;
-		}
-	} else {
-		CAM_WARN(MI_DEBUG, "%s: invaild i2c devices type debugfs dir creation fail",
+	snprintf(debugfs_name, DEBUGFS_NAME_MAX_SIZE, "%s%u",
+		dev_type, dev_index);
+	dbgfileptr = debugfs_create_dir(debugfs_name, dbgfileptr);
+	if (!dbgfileptr) {
+		CAM_ERR(MI_DEBUG, "%s: cci device debugfs dir creation fail",
 			dev_type);
 		rc = -ENOENT;
 		goto end;
 	}
-
 	debugfs_device = dbgfileptr;
 	cci_dbg->entry = debugfs_device;
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022, 2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/of.h>
@@ -26,8 +26,6 @@ int32_t cam_actuator_parse_dt(struct cam_actuator_ctrl_t *a_ctrl,
 
 	/* Initialize mutex */
 	mutex_init(&(a_ctrl->actuator_mutex));
-	mutex_init(&(a_ctrl->read_buf_lock));
-	INIT_LIST_HEAD(&(a_ctrl->read_buf_list));
 
 	rc = cam_soc_util_get_dt_properties(soc_info);
 	if (rc < 0) {
@@ -101,21 +99,5 @@ int32_t cam_actuator_parse_dt(struct cam_actuator_ctrl_t *a_ctrl,
 		CAM_ERR(CAM_ACTUATOR, "No/Error Actuator GPIOs");
 		return -EINVAL;
 	}
-/* xiaomi add begin */
-	for (i = 0; i < soc_info->num_clk; i++) {
-		soc_info->clk[i] = devm_clk_get(soc_info->dev,
-			soc_info->clk_name[i]);
-		if (IS_ERR(soc_info->clk[i])) {
-			CAM_ERR(CAM_ACTUATOR, "get failed for %s",
-				soc_info->clk_name[i]);
-			rc = -ENOENT;
-			return rc;
-		} else if (!soc_info->clk[i]) {
-			CAM_INFO(CAM_ACTUATOR, "%s handle is NULL skip get",
-				soc_info->clk_name[i]);
-			continue;
-		}
-	}
-/* xiaomi add end */
 	return rc;
 }

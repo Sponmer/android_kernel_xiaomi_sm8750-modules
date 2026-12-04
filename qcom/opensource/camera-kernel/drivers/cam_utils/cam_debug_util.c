@@ -366,3 +366,5 @@ end_free:
 	return rc;
 }
 /* xiaomi add hw trigger - end */
+
+

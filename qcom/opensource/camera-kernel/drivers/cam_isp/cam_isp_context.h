@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #ifndef _CAM_ISP_CONTEXT_H_
@@ -188,8 +188,7 @@ struct cam_isp_ctx_irq_ops {
  * @event_timestamp:           Timestamp for different stage of request
  * @cdm_reset_before_apply:    For bubble re-apply when buf done not coming set
  *                             to True
- * @is_reg_dump_triggered      check if reg dump is already triggered,in case of
- *                             skip frame
+ *
  */
 struct cam_isp_ctx_req {
 	struct cam_ctx_request               *base;
@@ -209,7 +208,6 @@ struct cam_isp_ctx_req {
 		[CAM_ISP_CTX_EVENT_MAX];
 	bool                                  bubble_detected;
 	bool                                  cdm_reset_before_apply;
-	bool                                  is_reg_dump_triggered;
 };
 
 /**
@@ -384,8 +382,7 @@ struct cam_isp_fcg_prediction_tracker {
  * @req_info                   Request id information about last buf done
  * @dbg_monitors:              Debug monitors for ISP context
  * @apply_in_progress          Whether request apply is in progress
- * @unserved_rup:              Indicate there is unserved rup
- * @last_applied_default:        Indicate last applied setting is default or not
+ * @get_rup_during_apply:      Whether getting rup irq during applying
  * @init_timestamp:            Timestamp at which this context is initialized
  * @isp_device_type:           ISP device type
  * @rxd_epoch:                 Indicate whether epoch has been received. Used to
@@ -428,9 +425,6 @@ struct cam_isp_fcg_prediction_tracker {
  *                             by other devices on the link as part of link setup
  * @mode_switch_en:            Indicates if mode switch is enabled
  * @sfe_en:                    Indicates if SFE is being used
- * @init_pending_req_cnt:      Count of the init pending reqs received before stream on
- * @max_delay:                 The max pipeline delay
- * @last_sent_sof_timestamp:   SOF timestamp of the last sent SOF timestamp frame
  *
  */
 struct cam_isp_context {
@@ -463,8 +457,7 @@ struct cam_isp_context {
 	struct cam_isp_context_req_id_info    req_info;
 	struct cam_isp_context_debug_monitors dbg_monitors;
 	atomic_t                              apply_in_progress;
-	atomic_t                              unserved_rup;
-	atomic_t                              last_applied_default;
+	atomic_t                              get_rup_during_apply;
 	atomic_t                              internal_recovery_set;
 	unsigned int                          init_timestamp;
 	uint32_t                              isp_device_type;
@@ -501,12 +494,7 @@ struct cam_isp_context {
 	bool                                  mode_switch_en;
 	bool                                  sfe_en;
 	bool                                  standby_en;
-	uint32_t                              init_pending_req_cnt;
-	enum cam_pipeline_delay               max_delay;
-	/*start by xiaomi*/
-	bool                                  eof_in_applied;
-	/*end by xiaomi*/
-	uint64_t                              last_sent_sof_timestamp;
+	bool                                  is_dumpped;
 };
 
 /**
@@ -600,7 +588,6 @@ struct cam_isp_ctx_req_mini_dump {
  * @use_frame_header_ts:       Use frame header for qtimer ts
  * @support_consumed_addr:     Indicate whether HW has last consumed addr reg
  * @use_default_apply:         Use default settings in case of frame skip
- * @last_sent_sof_timestamp:   SOF timestamp of the last sent SOF timestamp frame
  *
  */
 struct cam_isp_ctx_mini_dump_info {
@@ -640,7 +627,6 @@ struct cam_isp_ctx_mini_dump_info {
 	bool                                   use_frame_header_ts;
 	bool                                   support_consumed_addr;
 	bool                                   use_default_apply;
-	uint64_t                               last_sent_sof_timestamp;
 };
 
 /**

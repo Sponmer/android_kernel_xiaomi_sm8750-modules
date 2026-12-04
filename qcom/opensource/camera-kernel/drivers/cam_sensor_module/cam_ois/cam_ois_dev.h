@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 #ifndef _CAM_OIS_DEV_H_
 #define _CAM_OIS_DEV_H_
@@ -29,7 +29,7 @@
 
 #define OIS_DRIVER_I2C "cam-i2c-ois"
 #define OIS_DRIVER_I3C "i3c_camera_ois"
-#define MAX_FW_COUNT   5 //xiaomi add
+#define MAX_FW_COUNT   4 //xiaomi add
 
 enum cam_ois_state {
 	CAM_OIS_INIT,
@@ -108,8 +108,6 @@ struct cam_ois_intf_params {
  * @is_ois_calib    :   flag for Calibration data
  * @opcode          :   ois opcode
  * @device_name     :   Device name
- * @read_buf_list   :   ois register read cmd buffer handle list
- * @read_buf_lock   :   ois register read cmd buffer mutex
  * @cci_debug       :   OIS debugfs info and entry
  *
  */
@@ -140,8 +138,6 @@ struct cam_ois_ctrl_t {
 	struct i2c_settings_array i2c_fw_init_data[MAX_OIS_FW_COUNT];
 	struct i2c_settings_array i2c_fw_finalize_data[MAX_OIS_FW_COUNT];
 	struct i2c_settings_array i2c_fw_version_data;
-	struct list_head read_buf_list;
-	struct mutex read_buf_lock;
 	struct fw_store_info fw_store; // xiaomi add
 	/* xiaomi add for cci debug start */
 	void *cci_debug;

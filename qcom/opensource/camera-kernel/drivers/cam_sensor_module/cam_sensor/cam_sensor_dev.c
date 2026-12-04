@@ -424,24 +424,12 @@ static int cam_sensor_i2c_component_bind(struct device *dev,
 		cam_sensor_notify_frame_skip;
 	s_ctrl->bridge_intf.ops.flush_req = cam_sensor_flush_request;
 	s_ctrl->bridge_intf.ops.process_evt = cam_sensor_process_evt;
-	s_ctrl->bridge_intf.ops.dump_req = cam_sensor_dump_request;
 
 	s_ctrl->sensordata->power_info.dev = soc_info->dev;
 	CAM_GET_TIMESTAMP(ts_end);
 	CAM_GET_TIMESTAMP_DIFF_IN_MICRO(ts_start, ts_end, microsec);
 	cam_record_bind_latency(drv_name, microsec);
 	of_node_put(np);
-
-	/* xiaomi add for cci debug start */
-	rc = cam_cci_dev_create_debugfs_entry(s_ctrl->sensor_name,
-		s_ctrl->soc_info.index, CAM_SENSOR_NAME,
-		&s_ctrl->io_master_info, CCI_MASTER_MAX,
-		&s_ctrl->cci_debug);
-	if (rc) {
-		CAM_WARN(CAM_SENSOR, "debugfs creation failed rc %d", rc);
-		rc = 0;
-	}
-	/* xiaomi add for cci debug end */
 
 	return rc;
 
@@ -484,9 +472,6 @@ static void cam_sensor_i2c_component_unbind(struct device *dev,
 	cam_sensor_shutdown(s_ctrl);
 	mutex_unlock(&(s_ctrl->cam_sensor_mutex));
 	cam_unregister_subdev(&(s_ctrl->v4l2_dev_str));
-	/* xiaomi add for cci debug start */
-	cam_cci_dev_remove_debugfs_entry((void *)s_ctrl->cci_debug);
-	/* xiaomi add for cci debug end */
 
 	CAM_MEM_FREE(s_ctrl->i2c_data.deferred_frame_update);
 	CAM_MEM_FREE(s_ctrl->i2c_data.per_frame);
@@ -678,7 +663,6 @@ static int cam_sensor_component_bind(struct device *dev,
 		cam_sensor_notify_frame_skip;
 	s_ctrl->bridge_intf.ops.flush_req = cam_sensor_flush_request;
 	s_ctrl->bridge_intf.ops.process_evt = cam_sensor_process_evt;
-	s_ctrl->bridge_intf.ops.dump_req = cam_sensor_dump_request;
 
 	s_ctrl->sensordata->power_info.dev = &pdev->dev;
 	platform_set_drvdata(pdev, s_ctrl);

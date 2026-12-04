@@ -63,19 +63,8 @@ static int cam_eeprom_read_memory(struct cam_eeprom_ctrl_t *e_ctrl,
 			i2c_reg_settings.size = 1;
 			i2c_reg_array.reg_addr = emap[j].page.addr;
 			i2c_reg_array.reg_data = emap[j].page.data;
-			/* xiaomi add */
-//			i2c_reg_array.delay = emap[j].page.delay;
-			if(CAMERA_SENSOR_WAIT_OP_SW_UCND == emap[j].page.delay_type) {
-				i2c_reg_settings.delay = emap[j].page.delay;
-				i2c_reg_array.delay = 0;
-			} else {
-				i2c_reg_settings.delay = 0;
-				i2c_reg_array.delay = emap[j].page.delay;
-			}
-			CAM_DBG(CAM_EEPROM, "emap[%d] HWdelay = %d, SWdelay = %d", j, i2c_reg_array.delay, i2c_reg_settings.delay);
-			/* xiaomi add */
+			i2c_reg_array.delay = emap[j].page.delay;
 			i2c_reg_settings.reg_setting = &i2c_reg_array;
-
 			rc = camera_io_dev_write(&e_ctrl->io_master_info,
 				&i2c_reg_settings);
 			if (rc) {
@@ -578,7 +567,6 @@ static int32_t cam_eeprom_parse_memory_map(
 			map[*num_map - 1].mem.delay = i2c_uncond_wait->delay;
 			map[*num_map - 1].page.delay = i2c_uncond_wait->delay;
 			map[*num_map - 1].pageen.delay = i2c_uncond_wait->delay;
-			map[*num_map - 1].page.delay_type = generic_op_code; /* xiaomi add */
 		} else if (generic_op_code ==
 			CAMERA_SENSOR_WAIT_OP_COND) {
 			i2c_poll = (struct cam_cmd_conditional_wait *)cmd_buf;
@@ -1104,10 +1092,6 @@ static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 				processed_cmd_buf_in_bytes +=
 					cmd_length_in_bytes;
 				cmd_buf += cmd_length_in_bytes/sizeof(uint32_t);
-				if (rc) {
-					CAM_ERR(CAM_EEPROM, "Parse memory map failed");
-					goto end;
-				}
 				break;
 			default:
 				CAM_ERR(CAM_EEPROM, "Invalid cmd_type 0x%x",
@@ -1284,6 +1268,7 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 	struct cam_eeprom_soc_private  *soc_private =
 		(struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
 	struct cam_sensor_power_ctrl_t *power_info = &soc_private->power_info;
+	size_t                          packet_size = 0;
 
 	ioctl_ctrl = (struct cam_control *)arg;
 
@@ -1313,10 +1298,27 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 	remain_len -= (size_t)dev_config.offset;
 	csl_packet_u = (struct cam_packet *)
 		(generic_pkt_addr + (uint32_t)dev_config.offset);
-	rc = cam_packet_util_copy_pkt_to_kmd(csl_packet_u, &csl_packet, remain_len);
-	if (rc) {
-		CAM_ERR(CAM_EEPROM, "Copying packet to KMD failed");
+	packet_size = csl_packet_u->header.size;
+	if (packet_size <= remain_len) {
+		rc = cam_common_mem_kdup((void **)&csl_packet,
+			csl_packet_u, packet_size);
+		if (rc) {
+			CAM_ERR(CAM_EEPROM, "Alloc and copy request %lld packet fail",
+				csl_packet_u->header.request_id);
+			goto put_ref;
+		}
+	} else {
+		CAM_ERR(CAM_EEPROM, "Invalid packet header size %u",
+			packet_size);
+		rc = -EINVAL;
 		goto put_ref;
+	}
+
+	if (cam_packet_util_validate_packet(csl_packet,
+		remain_len)) {
+		CAM_ERR(CAM_EEPROM, "Invalid packet params");
+		rc = -EINVAL;
+		goto end;
 	}
 
 	switch (csl_packet->header.op_code & 0xFFFFFF) {
@@ -1334,9 +1336,7 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 				CAM_WARN(CAM_EEPROM, "failed to get calibration data rc %d", rc);
 
 			vfree(e_ctrl->cal_data.mapdata);
-			e_ctrl->cal_data.mapdata = NULL;
 			vfree(e_ctrl->cal_data.map);
-			e_ctrl->cal_data.map = NULL;
 			e_ctrl->cal_data.num_data = 0;
 			e_ctrl->cal_data.num_map = 0;
 			CAM_DBG(CAM_EEPROM,
@@ -1389,9 +1389,7 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 		rc = cam_eeprom_power_down(e_ctrl);
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_ACQUIRE;
 		vfree(e_ctrl->cal_data.mapdata);
-		e_ctrl->cal_data.mapdata = NULL;
 		vfree(e_ctrl->cal_data.map);
-		e_ctrl->cal_data.map = NULL;
 		CAM_MEM_FREE(power_info->power_setting);
 		CAM_MEM_FREE(power_info->power_down_setting);
 		power_info->power_setting = NULL;
@@ -1467,14 +1465,12 @@ power_down:
 	cam_eeprom_power_down(e_ctrl);
 memdata_free:
 	vfree(e_ctrl->cal_data.mapdata);
-	e_ctrl->cal_data.mapdata = NULL;
 error:
 	CAM_MEM_FREE(power_info->power_setting);
 	CAM_MEM_FREE(power_info->power_down_setting);
 	power_info->power_setting = NULL;
 	power_info->power_down_setting = NULL;
 	vfree(e_ctrl->cal_data.map);
-	e_ctrl->cal_data.map = NULL;
 	e_ctrl->cal_data.num_data = 0;
 	e_ctrl->cal_data.num_map = 0;
 	e_ctrl->cam_eeprom_state = CAM_EEPROM_ACQUIRE;

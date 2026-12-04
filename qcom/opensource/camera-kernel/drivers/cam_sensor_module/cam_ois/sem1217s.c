@@ -246,11 +246,11 @@ int sem1217s_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl)
 
 	current_fw_ver = *(uint32_t *)rxdata;
 	CAM_INFO(CAM_OIS,
-		"[SEM1217S] Current firmware version = %d, new firmware version = %d, noUpdateForOisWithFlash %d",
-		current_fw_ver, new_fw_ver, o_ctrl->opcode.noUpdateForOisWithFlash);
+		"[SEM1217S] Current firmware version = %d, new firmware version = %d",
+		current_fw_ver, new_fw_ver);
 
-	if(((((current_fw_ver < new_fw_ver) && (0 == semco_ois_fw_update_op)) ||
-		(current_fw_ver != new_fw_ver)) && (FALSE == o_ctrl->opcode.noUpdateForOisWithFlash)) ||
+	if( ((current_fw_ver < new_fw_ver) && (0 == semco_ois_fw_update_op)) ||
+		(current_fw_ver != new_fw_ver) ||
 		(FIRMWARE_UPDATE_EVERY_TIMES == semco_ois_fw_update_op)) {
 
 		/* If there is firmware that needs to be updated, turn off OIS and AF */

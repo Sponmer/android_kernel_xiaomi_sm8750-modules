@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2021-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2021-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include "cam_csiphy_soc.h"
@@ -13,8 +13,6 @@
 #include "include/cam_csiphy_2_2_0_hwreg.h"
 #include "include/cam_csiphy_2_2_1_hwreg.h"
 #include "include/cam_csiphy_2_3_0_hwreg.h"
-#include "include/cam_csiphy_2_4_0_hwreg.h"
-#include "include/cam_csiphy_2_4_1_hwreg.h"
 #include "cam_mem_mgr_api.h"
 // XIAOMI ADD: enableForceFullRecoveryForCRC
 #include <media/cam_csiphy_xm_data.h>
@@ -89,8 +87,8 @@ static int cam_csiphy_io_dump(void __iomem *base_addr, uint16_t num_regs, int cs
 	return 0;
 }
 
-int32_t cam_csiphy_common_status_reg_dump(struct csiphy_device *csiphy_dev,
-	bool dump_to_log)
+static int cam_csiphy_get_common_status_regs(
+	struct csiphy_device *csiphy_dev, int *buffer, int buf_size)
 {
 	struct csiphy_reg_parms_t *csiphy_reg = NULL;
 	int32_t                    rc = 0;
@@ -98,7 +96,6 @@ int32_t cam_csiphy_common_status_reg_dump(struct csiphy_device *csiphy_dev,
 	void __iomem              *phy_base = NULL;
 	int                        reg_id = 0;
 	uint32_t                   val, status_reg, clear_reg;
-	unsigned int              *buffer;
 
 	if (!csiphy_dev) {
 		rc = -EINVAL;
@@ -110,11 +107,9 @@ int32_t cam_csiphy_common_status_reg_dump(struct csiphy_device *csiphy_dev,
 	phy_base = csiphy_dev->soc_info.reg_map[0].mem_base;
 	status_reg = csiphy_reg->mipi_csiphy_interrupt_status0_addr;
 	clear_reg = csiphy_reg->mipi_csiphy_interrupt_clear0_addr;
-	buffer = csiphy_dev->qmargin_data.csiphy_qmargin_output_regs;
-	size = dump_to_log ? csiphy_reg->csiphy_num_common_status_regs :
-		CSIPHY_QMARGIN_CMN_STATUS_REG_COUNT;
+	size = buf_size ? buf_size : csiphy_reg->csiphy_num_common_status_regs;
 
-	if (dump_to_log)
+	if (!buf_size)
 		CAM_INFO(CAM_CSIPHY, "PHY base addr=%pK offset=0x%x size=%d",
 			phy_base, status_reg, size);
 
@@ -123,9 +118,9 @@ int32_t cam_csiphy_common_status_reg_dump(struct csiphy_device *csiphy_dev,
 		return -EINVAL;
 	}
 
-	if (unlikely(!size || !buffer)) {
-		CAM_ERR(CAM_CSIPHY, "Common status read buffer is NULL: %s, reg reads: %d",
-			CAM_BOOL_TO_YESNO(!buffer), size);
+	if (unlikely(buf_size && !buffer)) {
+		CAM_ERR(CAM_CSIPHY, "Common status read buffer is NULL, buf_size: %d",
+			CAM_BOOL_TO_YESNO(buffer), buf_size);
 		return -EINVAL;
 	}
 
@@ -135,10 +130,10 @@ int32_t cam_csiphy_common_status_reg_dump(struct csiphy_device *csiphy_dev,
 		if (reg_id < csiphy_reg->csiphy_interrupt_status_size)
 			cam_io_w_mb(val, phy_base + clear_reg + (0x4 * reg_id));
 
-		if (dump_to_log)
+		if (!buf_size)
 			CAM_INFO(CAM_CSIPHY, "CSIPHY%d_COMMON_STATUS%u = 0x%x",
 				csiphy_dev->soc_info.index, reg_id, val);
-		if (buffer && (reg_id < CSIPHY_QMARGIN_CMN_STATUS_REG_COUNT))
+		else if (buffer && (buffer + reg_id))
 			buffer[reg_id] = val;
 	}
 
@@ -164,6 +159,19 @@ int32_t cam_csiphy_reg_dump(struct cam_hw_soc_info *soc_info)
 		return rc;
 	}
 	return rc;
+}
+
+int32_t cam_csiphy_get_common_status_for_qmargin(
+	struct csiphy_device *csiphy_dev, int *buffer, int buf_size)
+{
+	return cam_csiphy_get_common_status_regs(
+		csiphy_dev, buffer, buf_size);
+}
+
+int32_t cam_csiphy_common_status_reg_dump(struct csiphy_device *csiphy_dev)
+{
+	return cam_csiphy_get_common_status_regs(
+		csiphy_dev, NULL, 0);
 }
 
 enum cam_vote_level get_clk_voting_dynamic(
@@ -195,13 +203,14 @@ enum cam_vote_level get_clk_voting_dynamic(
 			continue;
 
 		if (soc_info->clk_rate[cam_vote_level]
-				[csiphy_dev->rx_clk_src_idx] > phy_data_rate) {
+			[csiphy_dev->rx_clk_src_idx] > phy_data_rate) {
 			CAM_DBG(CAM_CSIPHY,
 				"Found match PHY:%d clk_name:%s data_rate:%llu clk_rate:%d level:%d",
 				soc_info->index,
 				soc_info->clk_name[csiphy_dev->rx_clk_src_idx],
 				phy_data_rate,
-				soc_info->clk_rate[cam_vote_level][csiphy_dev->rx_clk_src_idx],
+				soc_info->clk_rate[cam_vote_level]
+				[csiphy_dev->rx_clk_src_idx],
 				cam_vote_level);
 			return cam_vote_level;
 		}
@@ -235,7 +244,6 @@ int32_t cam_csiphy_enable_hw(struct csiphy_device *csiphy_dev, int32_t index)
 			soc_info->clk_name[i],
 			soc_info->clk_rate[vote_level][i]);
 	}
-	csiphy_dev->curr_clk_vote_level = vote_level;
 
 	rc = cam_soc_util_enable_platform_resource(soc_info,
 		(soc_info->is_clk_drv_en && param->use_hw_client_voting) ?
@@ -322,6 +330,7 @@ int32_t cam_csiphy_parse_dt_info(struct platform_device *pdev,
 	struct csiphy_device *csiphy_dev)
 {
 	int32_t   rc = 0, i = 0;
+	uint32_t  clk_cnt = 0;
 	uint32_t   is_regulator_enable_sync;
 	struct cam_hw_soc_info   *soc_info;
 	void *irq_data[CAM_SOC_MAX_IRQ_LINES_PER_DEV] = {0};
@@ -384,18 +393,19 @@ int32_t cam_csiphy_parse_dt_info(struct platform_device *pdev,
 		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
 		csiphy_dev->is_divisor_32_comp = true;
 		csiphy_dev->clk_lane = 0;
-	} else if (of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.4.0")) {
-		csiphy_dev->ctrl_reg = &ctrl_reg_2_4_0;
-		csiphy_dev->hw_version = CSIPHY_VERSION_V240;
-		csiphy_dev->is_divisor_32_comp = true;
-		csiphy_dev->clk_lane = 0;
-	} else if (of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.4.1")) {
-		csiphy_dev->ctrl_reg = &ctrl_reg_2_4_1;
-		csiphy_dev->hw_version = CSIPHY_VERSION_V241;
-		csiphy_dev->is_divisor_32_comp = true;
-		csiphy_dev->clk_lane = 0;
 	/* xiaomi add cphy reg - begin */
+	} else if(of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.3.0-0")) {
+		// XIAOMI ADD: FeatureAutoEQ
+		strncpy(csiphy_dev->phy_dts_name, "qcom,csiphy-v2.3.0-0", strlen("qcom,csiphy-v2.3.0-0"));
+		// END: FeatureAutoEQ
+		csiphy_dev->ctrl_reg = &ctrl_reg_2_3_0_0;
+		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
+		csiphy_dev->is_divisor_32_comp = true;
+		csiphy_dev->clk_lane = 0;
 	} else if(of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.3.0-2")){
+		// XIAOMI ADD: FeatureAutoEQ
+		strncpy(csiphy_dev->phy_dts_name, "qcom,csiphy-v2.3.0-2", strlen("qcom,csiphy-v2.3.0-2"));
+		// END: FeatureAutoEQ
 		csiphy_dev->ctrl_reg = &ctrl_reg_2_3_0_2;
 		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
 		csiphy_dev->is_divisor_32_comp = true;
@@ -408,22 +418,15 @@ int32_t cam_csiphy_parse_dt_info(struct platform_device *pdev,
 		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
 		csiphy_dev->is_divisor_32_comp = true;
 		csiphy_dev->clk_lane = 0;
-	} else if(of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.3.0-o1")){
-		csiphy_dev->ctrl_reg = &ctrl_reg_2_3_0_o1;
+	} else if(of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.3.0-o3")){
+		// XIAOMI ADD: FeatureAutoEQ
+		strncpy(csiphy_dev->phy_dts_name, "qcom,csiphy-v2.3.0-o3", strlen("qcom,csiphy-v2.3.0-o3"));
+		// END: FeatureAutoEQ
+		csiphy_dev->ctrl_reg = &ctrl_reg_2_3_0_o3;
 		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
 		csiphy_dev->is_divisor_32_comp = true;
 		csiphy_dev->clk_lane = 0;
-    } else if(of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.3.0-p11")){
-		csiphy_dev->ctrl_reg = &ctrl_reg_2_3_0_p11;
-		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
-		csiphy_dev->is_divisor_32_comp = true;
-		csiphy_dev->clk_lane = 0;
-	} else if(of_device_is_compatible(soc_info->dev->of_node, "qcom,csiphy-v2.3.0-1")){
-		csiphy_dev->ctrl_reg = &ctrl_reg_2_3_0_1;
-		csiphy_dev->hw_version = CSIPHY_VERSION_V230;
-		csiphy_dev->is_divisor_32_comp = true;
-		csiphy_dev->clk_lane = 0;
-        }else {
+	} else {
 	/* xiaomi add cphy reg - end   */
 		CAM_ERR(CAM_CSIPHY, "invalid hw version : 0x%x",
 			csiphy_dev->hw_version);
@@ -446,9 +449,9 @@ int32_t cam_csiphy_parse_dt_info(struct platform_device *pdev,
 			csiphy_dev->timer_clk_src_idx = i;
 		}
 
-		CAM_DBG(CAM_CSIPHY, "PHY:%d clk_rate[0][%d] = %d",
-			soc_info->index, i,
-			soc_info->clk_rate[0][i]);
+		CAM_DBG(CAM_CSIPHY, "clk_rate[%d] = %d", clk_cnt,
+			soc_info->clk_rate[0][clk_cnt]);
+		clk_cnt++;
 	}
 
 	for (i = 0; i < soc_info->irq_count; i++)
@@ -610,3 +613,4 @@ static void csiphy_umd_paras_kobj_init(void)
 	return ;
 }
 // END: enableForceFullRecoveryForCRC
+

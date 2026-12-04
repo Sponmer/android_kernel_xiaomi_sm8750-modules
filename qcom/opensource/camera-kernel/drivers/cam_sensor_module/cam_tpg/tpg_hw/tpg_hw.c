@@ -329,7 +329,6 @@ static int tpg_hw_free_waiting_requests_locked(struct tpg_hw *hw, int64_t req_id
 		CAM_DBG(CAM_TPG, "TPG[%d] freeing waiting_request[%lld] ",
 				hw->hw_idx, req->request_id);
 		list_del(pos);
-		hw->waiting_request_q_depth--;
 		tpg_hw_release_vc_slots_locked(hw, req);
 	}
 	return 0;
@@ -352,7 +351,6 @@ static int tpg_hw_free_active_requests_locked(struct tpg_hw *hw)
 		CAM_DBG(CAM_TPG, "TPG[%d] freeing active_request[%lld] ",
 				hw->hw_idx, req->request_id);
 		list_del(pos);
-		hw->active_request_q_depth--;
 		tpg_hw_release_vc_slots_locked(hw, req);
 	}
 	return 0;
@@ -751,11 +749,11 @@ int tpg_hw_start(struct tpg_hw *hw)
 	if (!hw || !hw->hw_info || !hw->hw_info->ops)
 		return -EINVAL;
 
-	mutex_lock(&hw->mutex);
 	reg_settings = hw->register_settings;
 	config = &hw->settings_config;
 	settings_count = config->active_count;
 
+	mutex_lock(&hw->mutex);
 	switch (hw->hw_info->version) {
 	case TPG_HW_VERSION_1_0:
 	case TPG_HW_VERSION_1_1:
@@ -1051,17 +1049,15 @@ int tpg_hw_copy_settings_config(
 	struct tpg_settings_config_t *settings)
 {
 	struct tpg_reg_settings *reg_settings;
-	uint32_t num_settings_array;
 
 	if (!hw || !settings) {
 		CAM_ERR(CAM_TPG, "invalid parameter");
 		return -EINVAL;
 	}
 
-	num_settings_array = settings->settings_array_size;
 	hw->register_settings =
 		CAM_MEM_ZALLOC(sizeof(struct tpg_reg_settings) *
-		num_settings_array, GFP_KERNEL);
+		settings->settings_array_size, GFP_KERNEL);
 
 	if (hw->register_settings == NULL) {
 		CAM_ERR(CAM_TPG, "unable to allocate memory");
@@ -1077,7 +1073,7 @@ int tpg_hw_copy_settings_config(
 		sizeof(struct tpg_settings_config_t));
 	memcpy(hw->register_settings,
 		reg_settings,
-		sizeof(struct tpg_reg_settings) * num_settings_array);
+		sizeof(struct tpg_reg_settings) * settings->settings_array_size);
 	mutex_unlock(&hw->mutex);
 
 	return 0;
@@ -1313,7 +1309,8 @@ struct tpg_hw_request *tpg_hw_create_request(
 	uint64_t request_id)
 {
 	struct tpg_hw_request *req = NULL;
-	uint32_t num_vc_channels, i;
+	uint32_t num_vc_channels = hw->hw_info->max_vc_channels;
+	uint32_t i = 0;
 
 	if (!hw) {
 		CAM_ERR(CAM_TPG, "Invalid params");
@@ -1321,15 +1318,15 @@ struct tpg_hw_request *tpg_hw_create_request(
 	}
 
 	/* Allocate request */
-	req = CAM_MEM_ZALLOC(sizeof(struct tpg_hw_request), GFP_KERNEL);
+	req = CAM_MEM_ZALLOC(sizeof(struct tpg_hw_request),
+			GFP_KERNEL);
 	if (!req) {
-		CAM_ERR(CAM_TPG, "TPG[%d] request allocation failed", hw->hw_idx);
+		CAM_ERR(CAM_TPG, "TPG[%d] request allocation failed",
+				hw->hw_idx);
 		return NULL;
 	}
-
 	req->request_id = request_id;
 	/* Allocate Vc slots in request */
-	num_vc_channels = hw->hw_info->max_vc_channels;
 	req->vc_slots = CAM_MEM_ZALLOC_ARRAY(num_vc_channels, sizeof(struct tpg_vc_slot_info),
 			GFP_KERNEL);
 

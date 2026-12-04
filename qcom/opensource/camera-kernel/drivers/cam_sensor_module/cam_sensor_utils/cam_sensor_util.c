@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/kernel.h>
 #include <clocksource/arm_arch_timer.h>
 #include "cam_sensor_util.h"
-#include "cam_packet_util.h"
 #include "cam_mem_mgr.h"
 #include "cam_res_mgr_api.h"
 #include "cam_mem_mgr_api.h"
@@ -17,15 +16,12 @@
 #include "cam_actuator_dev.h"
 #include "cam_eeprom_dev.h"
 #include "cam_req_mgr_dev.h"
-#include "cam_dump_util.h"
 //end
 
 #define CAM_SENSOR_PINCTRL_STATE_SLEEP "cam_suspend"
 #define CAM_SENSOR_PINCTRL_STATE_DEFAULT "cam_default"
 
-static struct mutex cam_power_up_sync_mutex[MAX_CCI_DEV][MAX_MASTER_DEV];
-static DEFINE_MUTEX(cam_power_sync_init_lock);
-static bool cam_power_sync_initialized[MAX_CCI_DEV][MAX_MASTER_DEV];
+static struct mutex     cam_power_up_sync_mutex[MAX_CCI_DEV][MAX_MASTER_DEV];// add xiaomi
 
 #define VALIDATE_VOLTAGE(min, max, config_val) ((config_val) && \
 	(config_val >= min) && (config_val <= max))
@@ -291,11 +287,12 @@ int32_t cam_sensor_handle_random_write(
 	struct cam_cmd_i2c_random_wr *cam_cmd_i2c_random_wr,
 	struct i2c_settings_array *i2c_reg_settings,
 	uint32_t *cmd_length_in_bytes, int32_t *offset,
-	struct list_head **list, uint32_t payload_count)
+	struct list_head **list)
 {
 	struct i2c_settings_list  *i2c_list;
-	int32_t rc = 0, cnt;
+	int32_t rc = 0, cnt, payload_count;
 
+	payload_count = cam_cmd_i2c_random_wr->header.count;
 	i2c_list = cam_sensor_get_i2c_ptr(i2c_reg_settings,
 						payload_count);
 	if (i2c_list == NULL ||
@@ -330,11 +327,12 @@ int32_t cam_sensor_handle_continuous_write(
 	struct cam_cmd_i2c_continuous_wr *cam_cmd_i2c_continuous_wr,
 	struct i2c_settings_array *i2c_reg_settings,
 	uint32_t *cmd_length_in_bytes, int32_t *offset,
-	struct list_head **list, uint32_t payload_count)
+	struct list_head **list)
 {
 	struct i2c_settings_list *i2c_list;
-	int32_t rc = 0, cnt;
+	int32_t rc = 0, cnt, payload_count;
 
+	payload_count = cam_cmd_i2c_continuous_wr->header.count;
 	i2c_list = cam_sensor_get_i2c_ptr(i2c_reg_settings,
 						payload_count);
 	if (i2c_list == NULL ||
@@ -361,7 +359,7 @@ int32_t cam_sensor_handle_continuous_write(
 	i2c_list->i2c_settings.data_type =
 		cam_cmd_i2c_continuous_wr->header.data_type;
 	i2c_list->i2c_settings.size =
-		payload_count;
+		cam_cmd_i2c_continuous_wr->header.count;
 
 	for (cnt = 0; cnt < payload_count; cnt++) {
 		i2c_list->i2c_settings.reg_setting[cnt].reg_addr =
@@ -418,7 +416,7 @@ static int32_t cam_sensor_get_io_buffer(
 			io_cfg->direction);
 		rc = -EINVAL;
 	}
-
+	cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
 	return rc;
 }
 
@@ -483,13 +481,13 @@ int32_t cam_sensor_handle_random_read(
 	uint16_t *cmd_length_in_bytes,
 	int32_t *offset,
 	struct list_head **list,
-	struct cam_buf_io_cfg *io_cfg, uint32_t payload_count)
+	struct cam_buf_io_cfg *io_cfg)
 {
 	struct i2c_settings_list *i2c_list;
 	int32_t rc = 0, cnt = 0;
 
 	i2c_list = cam_sensor_get_i2c_ptr(i2c_reg_settings,
-		payload_count);
+		cmd_i2c_random_rd->header.count);
 	if ((i2c_list == NULL) ||
 		(i2c_list->i2c_settings.reg_setting == NULL)) {
 		CAM_ERR(CAM_SENSOR_UTIL,
@@ -504,16 +502,17 @@ int32_t cam_sensor_handle_random_read(
 	} else {
 		*cmd_length_in_bytes = sizeof(struct i2c_rdwr_header) +
 			(sizeof(struct cam_cmd_read) *
-			payload_count);
+			(cmd_i2c_random_rd->header.count));
 		i2c_list->op_code = CAM_SENSOR_I2C_READ_RANDOM;
 		i2c_list->i2c_settings.addr_type =
 			cmd_i2c_random_rd->header.addr_type;
 		i2c_list->i2c_settings.data_type =
 			cmd_i2c_random_rd->header.data_type;
 		i2c_list->i2c_settings.size =
-			payload_count;
+			cmd_i2c_random_rd->header.count;
 
-		for (cnt = 0; cnt < payload_count; cnt++) {
+		for (cnt = 0; cnt < (cmd_i2c_random_rd->header.count);
+			cnt++) {
 			i2c_list->i2c_settings.reg_setting[cnt].reg_addr =
 				cmd_i2c_random_rd->data_read_flex[cnt].reg_data;
 		}
@@ -636,19 +635,13 @@ int cam_sensor_i2c_command_parser(
 		uint32_t                  byte_cnt = 0;
 		uint32_t                  j = 0;
 		struct list_head          *list = NULL;
-		uint32_t                  payload_count = 0;
+
 		/*
 		 * It is not expected the same settings to
 		 * be spread across multiple cmd buffers
 		 */
 		CAM_DBG(CAM_SENSOR_UTIL, "Total cmd Buf in Bytes: %d",
 			cmd_desc[i].length);
-
-		rc = cam_packet_util_validate_cmd_desc(&cmd_desc[i]);
-		if (rc) {
-			CAM_ERR(CAM_SENSOR_UTIL, "Invalid cmd[%d] buf, rc: %d", i, rc);
-			return rc;
-		}
 
 		if (!cmd_desc[i].length)
 			continue;
@@ -695,7 +688,6 @@ int cam_sensor_i2c_command_parser(
 				struct cam_cmd_i2c_random_wr
 					*cam_cmd_i2c_random_wr =
 					(struct cam_cmd_i2c_random_wr *)cmd_buf;
-					payload_count = cam_cmd_i2c_random_wr->header.count;
 
 				if ((remain_len - byte_cnt) <
 					sizeof(struct cam_cmd_i2c_random_wr)) {
@@ -706,7 +698,7 @@ int cam_sensor_i2c_command_parser(
 				}
 				tot_size = sizeof(struct i2c_rdwr_header) +
 					(sizeof(struct i2c_random_wr_payload) *
-					payload_count);
+					cam_cmd_i2c_random_wr->header.count);
 
 				if (tot_size > (remain_len - byte_cnt)) {
 					CAM_ERR(CAM_SENSOR_UTIL,
@@ -718,7 +710,7 @@ int cam_sensor_i2c_command_parser(
 				rc = cam_sensor_handle_random_write(
 					cam_cmd_i2c_random_wr,
 					i2c_reg_settings,
-					&cmd_length_in_bytes, &j, &list, payload_count);
+					&cmd_length_in_bytes, &j, &list);
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR_UTIL,
 					"Failed in random write %d", rc);
@@ -737,7 +729,6 @@ int cam_sensor_i2c_command_parser(
 				*cam_cmd_i2c_continuous_wr =
 				(struct cam_cmd_i2c_continuous_wr *)
 				cmd_buf;
-				payload_count = cam_cmd_i2c_continuous_wr->header.count;
 
 				if ((remain_len - byte_cnt) <
 				sizeof(struct cam_cmd_i2c_continuous_wr)) {
@@ -750,7 +741,7 @@ int cam_sensor_i2c_command_parser(
 				tot_size = sizeof(struct i2c_rdwr_header) +
 				sizeof(cam_cmd_i2c_continuous_wr->reg_addr) +
 				(sizeof(struct cam_cmd_read) *
-				payload_count);
+				cam_cmd_i2c_continuous_wr->header.count);
 
 				if (tot_size > (remain_len - byte_cnt)) {
 					CAM_ERR(CAM_SENSOR_UTIL,
@@ -762,7 +753,7 @@ int cam_sensor_i2c_command_parser(
 				rc = cam_sensor_handle_continuous_write(
 					cam_cmd_i2c_continuous_wr,
 					i2c_reg_settings,
-					&cmd_length_in_bytes, &j, &list, payload_count);
+					&cmd_length_in_bytes, &j, &list);
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR_UTIL,
 					"Failed in continuous write %d", rc);
@@ -850,7 +841,6 @@ int cam_sensor_i2c_command_parser(
 				uint16_t cmd_length_in_bytes   = 0;
 				struct cam_cmd_i2c_random_rd *i2c_random_rd =
 				(struct cam_cmd_i2c_random_rd *)cmd_buf;
-				payload_count = i2c_random_rd->header.count;
 
 				if (remain_len - byte_cnt <
 					sizeof(struct cam_cmd_i2c_random_rd)) {
@@ -862,7 +852,7 @@ int cam_sensor_i2c_command_parser(
 
 				tot_size = sizeof(struct i2c_rdwr_header) +
 					(sizeof(struct cam_cmd_read) *
-					payload_count);
+					i2c_random_rd->header.count);
 
 				if (tot_size > (remain_len - byte_cnt)) {
 					CAM_ERR(CAM_SENSOR_UTIL,
@@ -876,7 +866,7 @@ int cam_sensor_i2c_command_parser(
 					i2c_random_rd,
 					i2c_reg_settings,
 					&cmd_length_in_bytes, &j, &list,
-					io_cfg, payload_count);
+					io_cfg);
 				if (rc < 0) {
 					CAM_ERR(CAM_SENSOR_UTIL,
 					"Failed in random read %d", rc);
@@ -1102,7 +1092,7 @@ int32_t cam_sensor_i2c_read_data(
 }
 
 //xiaomi add begain
-int32_t cam_sensor_i2c_read_and_write_data(
+int32_t cam_sensor_i2c_read_write_ois_data(
 	struct i2c_settings_array *i2c_settings,
 	struct camera_io_master *io_master_info)
 {
@@ -1113,12 +1103,10 @@ int32_t cam_sensor_i2c_read_and_write_data(
 	uint32_t                  buff_length = 0;
 	uint32_t                  read_length = 0;
 	uint32_t                  last_read_buff_size = 0;
-	uint32_t                  i = 0, size = 0;
 
 	list_for_each_entry(i2c_list,
 		&(i2c_settings->list_head), list) {
-		if ((i2c_list->op_code == CAM_SENSOR_I2C_READ_RANDOM) ||
-			(i2c_list->op_code == CAM_SENSOR_I2C_READ_SEQ)){
+		if (i2c_list->op_code != CAM_SENSOR_I2C_WRITE_RANDOM){
 			read_buff = i2c_list->i2c_settings.read_buff;
 			buff_length = i2c_list->i2c_settings.read_buff_len;
 			if ((read_buff == NULL) || (buff_length == 0)) {
@@ -1194,27 +1182,6 @@ int32_t cam_sensor_i2c_read_and_write_data(
 				CAM_ERR(CAM_SENSOR, "write failed rc %d",
 					rc);
 				return rc;
-			}
-		} else if (i2c_list->op_code == CAM_SENSOR_I2C_POLL) {
-			size = i2c_list->i2c_settings.size;
-			for (i = 0; i < size; i++) {
-				rc = camera_io_dev_poll(
-				io_master_info,
-				i2c_list->i2c_settings.reg_setting[i].reg_addr,
-				i2c_list->i2c_settings.reg_setting[i].reg_data,
-				i2c_list->i2c_settings.reg_setting[i].data_mask,
-				i2c_list->i2c_settings.addr_type,
-				i2c_list->i2c_settings.data_type,
-				i2c_list->i2c_settings.reg_setting[i].delay);
-				if (rc < 0) {
-					CAM_ERR(CAM_SENSOR_UTIL, "i2c poll Fail: %d", rc);
-					return rc;
-				} else if (rc ==  I2C_COMPARE_MISMATCH) {
-					rc = 0; //xiaomi add
-					CAM_WARN(CAM_OIS, "i2c poll mismatch");
-				} else if (rc == I2C_COMPARE_MATCH) {
-					CAM_INFO(CAM_OIS, "i2c poll match");
-				}
 			}
 		}
 		last_read_buff_size = read_length;
@@ -1602,34 +1569,26 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 	int32_t rc = 0, tot_size = 0, last_cmd_type = 0;
 	int32_t i = 0, pwr_up = 0, pwr_down = 0;
 	struct cam_sensor_power_setting *pwr_settings;
-	void *ptr = NULL, *scr;
-	struct common_header *cmm_hdr = NULL;
+	void *ptr = cmd_buf, *scr;
+	struct common_header *cmm_hdr = (struct common_header *)cmd_buf;
 	struct cam_cmd_power *pwr_cmd =
-		CAM_MEM_ZALLOC(cmd_buf_len, GFP_KERNEL);
-
-	if (!pwr_cmd) {
-		CAM_DBG(CAM_SENSOR_UTIL, "pwr_cmd memory allocation failed!");
+		CAM_MEM_ZALLOC(sizeof(struct cam_cmd_power), GFP_KERNEL);
+	if (!pwr_cmd)
 		return -ENOMEM;
-	}
-	memcpy(pwr_cmd, cmd_buf, cmd_buf_len);
-	ptr = pwr_cmd;
-	cmm_hdr = (struct common_header *)pwr_cmd;
+	memcpy(pwr_cmd, cmd_buf, sizeof(struct cam_cmd_power));
 
 	if (!pwr_cmd || !cmd_length || cmd_buf_len < (size_t)cmd_length ||
-		cam_sensor_validate(pwr_cmd, cmd_buf_len)) {
+		cam_sensor_validate(cmd_buf, cmd_buf_len)) {
 		CAM_ERR(CAM_SENSOR_UTIL, "Invalid Args: pwr_cmd %pK, cmd_length: %d",
 			pwr_cmd, cmd_length);
 		rc = -EINVAL;
 		goto free_power_command;
 	}
 
-	memcpy(pwr_cmd, cmd_buf, sizeof(struct cam_cmd_power));
-
 	power_info->power_setting_size = 0;
 	power_info->power_setting =
 		CAM_MEM_ZALLOC(sizeof(struct cam_sensor_power_setting) *
 			MAX_POWER_CONFIG, GFP_KERNEL);
-
 	if (!power_info->power_setting) {
 		rc = -ENOMEM;
 		goto free_power_command;
@@ -1639,7 +1598,6 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 	power_info->power_down_setting =
 		CAM_MEM_ZALLOC(sizeof(struct cam_sensor_power_setting) *
 			MAX_POWER_CONFIG, GFP_KERNEL);
-
 	if (!power_info->power_down_setting) {
 		CAM_MEM_FREE(power_info->power_setting);
 		power_info->power_setting = NULL;
@@ -1653,44 +1611,40 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 			rc = -EINVAL;
 			goto free_power_settings;
 		}
-
 		if (cmm_hdr->cmd_type ==
 			CAMERA_SENSOR_CMD_TYPE_PWR_UP) {
-			struct cam_cmd_power *pwr_up_cmd =
+			struct cam_cmd_power *pwr_cmd =
 				(struct cam_cmd_power *)ptr;
 
 			if ((U16_MAX - power_info->power_setting_size) <
-				pwr_up_cmd->count) {
+				pwr_cmd->count) {
 				CAM_ERR(CAM_SENSOR_UTIL, "ERR: Overflow occurs");
 				rc = -EINVAL;
 				goto free_power_settings;
 			}
 
-			power_info->power_setting_size += pwr_up_cmd->count;
-
+			power_info->power_setting_size += pwr_cmd->count;
 			if ((power_info->power_setting_size > MAX_POWER_CONFIG)
-				|| (pwr_up_cmd->count >= SENSOR_SEQ_TYPE_MAX)) {
+				|| (pwr_cmd->count >= SENSOR_SEQ_TYPE_MAX)) {
 				CAM_ERR(CAM_SENSOR_UTIL,
 				"pwr_up setting size %d, pwr_cmd->count: %d",
 					power_info->power_setting_size,
-					pwr_up_cmd->count);
+					pwr_cmd->count);
 				rc = -EINVAL;
 				goto free_power_settings;
 			}
-
 			scr = ptr + sizeof(struct cam_cmd_power);
 			tot_size = tot_size + sizeof(struct cam_cmd_power);
 
-			if (pwr_up_cmd->count == 0)
+			if (pwr_cmd->count == 0)
 				CAM_WARN(CAM_SENSOR_UTIL, "pwr_up_size is zero");
 
-			for (i = 0; i < pwr_up_cmd->count; i++, pwr_up++) {
+			for (i = 0; i < pwr_cmd->count; i++, pwr_up++) {
 				power_info->power_setting[pwr_up].seq_type =
-				pwr_up_cmd->power_settings_flex[i].power_seq_type;
+				pwr_cmd->power_settings_flex[i].power_seq_type;
 				power_info->power_setting[pwr_up].config_val =
-				pwr_up_cmd->power_settings_flex[i].config_val_low;
+				pwr_cmd->power_settings_flex[i].config_val_low;
 				power_info->power_setting[pwr_up].delay = 0;
-
 				if (i) {
 					scr = scr +
 						sizeof(
@@ -1699,14 +1653,12 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 						sizeof(
 						struct cam_power_settings);
 				}
-
 				if (tot_size > cmd_length) {
 					CAM_ERR(CAM_SENSOR_UTIL,
 						"Error: Cmd Buffer is wrong");
 					rc = -EINVAL;
 					goto free_power_settings;
 				}
-
 				CAM_DBG(CAM_SENSOR_UTIL,
 				"Seq Type[%d]: %d Config_val: %ld", pwr_up,
 				power_info->power_setting[pwr_up].seq_type,
@@ -1722,7 +1674,6 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 				CAMERA_SENSOR_WAIT_OP_SW_UCND) &&
 				(last_cmd_type ==
 				CAMERA_SENSOR_CMD_TYPE_PWR_UP)) {
-
 				if (pwr_up > 0) {
 					pwr_settings =
 					&power_info->power_setting[pwr_up - 1];
@@ -1736,7 +1687,6 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 				CAMERA_SENSOR_WAIT_OP_SW_UCND) &&
 				(last_cmd_type ==
 				CAMERA_SENSOR_CMD_TYPE_PWR_DOWN)) {
-
 				if (pwr_down > 0) {
 					pwr_settings =
 					&power_info->power_down_setting[
@@ -1754,12 +1704,10 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 
 			tot_size = tot_size +
 				sizeof(struct cam_cmd_unconditional_wait);
-
 			if (tot_size > cmd_length) {
 				CAM_ERR(CAM_SENSOR_UTIL, "Command Buffer is wrong");
 				return -EINVAL;
 			}
-
 			scr = (void *) (wait_cmd);
 			ptr = (void *)
 				(scr +
@@ -1771,44 +1719,42 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 			cmm_hdr = (struct common_header *)ptr;
 		} else if (cmm_hdr->cmd_type ==
 			CAMERA_SENSOR_CMD_TYPE_PWR_DOWN) {
-			struct cam_cmd_power *pwr_dwn_cmd =
+			struct cam_cmd_power *pwr_cmd =
 				(struct cam_cmd_power *)ptr;
 
 			scr = ptr + sizeof(struct cam_cmd_power);
 			tot_size = tot_size + sizeof(struct cam_cmd_power);
-
 			if ((U16_MAX - power_info->power_down_setting_size) <
-				pwr_dwn_cmd->count) {
+				pwr_cmd->count) {
 				CAM_ERR(CAM_SENSOR_UTIL, "ERR: Overflow");
 				rc = -EINVAL;
 				goto free_power_settings;
 			}
 
-			power_info->power_down_setting_size += pwr_dwn_cmd->count;
-
+			power_info->power_down_setting_size += pwr_cmd->count;
 			if ((power_info->power_down_setting_size >
-				MAX_POWER_CONFIG) || (pwr_dwn_cmd->count >=
+				MAX_POWER_CONFIG) || (pwr_cmd->count >=
 				SENSOR_SEQ_TYPE_MAX)) {
 				CAM_ERR(CAM_SENSOR_UTIL,
 				"pwr_down_setting_size %d, pwr_cmd->count: %d",
 					power_info->power_down_setting_size,
-					pwr_dwn_cmd->count);
+					pwr_cmd->count);
 				rc = -EINVAL;
 				goto free_power_settings;
 			}
 
-			if (pwr_dwn_cmd->count == 0)
+			if (pwr_cmd->count == 0)
 				CAM_ERR(CAM_SENSOR_UTIL, "pwr_down size is zero");
 
-			for (i = 0; i < pwr_dwn_cmd->count; i++, pwr_down++) {
+			for (i = 0; i < pwr_cmd->count; i++, pwr_down++) {
 				pwr_settings =
 				&power_info->power_down_setting[pwr_down];
 				pwr_settings->seq_type =
-				pwr_dwn_cmd->power_settings_flex[i].power_seq_type;
+				pwr_cmd->power_settings_flex[i].power_seq_type;
 				pwr_settings->config_val =
-				pwr_dwn_cmd->power_settings_flex[i].config_val_low;
-				power_info->power_down_setting[pwr_down].delay = 0;
-
+				pwr_cmd->power_settings_flex[i].config_val_low;
+				power_info->power_down_setting[pwr_down].delay
+					= 0;
 				if (i) {
 					scr = scr +
 						sizeof(
@@ -1818,7 +1764,6 @@ int32_t cam_sensor_update_power_settings(void *cmd_buf,
 						sizeof(
 						struct cam_power_settings);
 				}
-
 				if (tot_size > cmd_length) {
 					CAM_ERR(CAM_SENSOR_UTIL,
 						"Command Buffer is wrong");
@@ -1871,11 +1816,12 @@ int cam_get_dt_power_setting_data(struct device_node *of_node,
 		return -EINVAL;
 
 	count = of_property_count_strings(of_node, "qcom,cam-power-seq-type");
-	if (count <= 0)
-		return 0;
+	power_info->power_setting_size = count;
 
 	CAM_DBG(CAM_SENSOR_UTIL, "qcom,cam-power-seq-type count %d", count);
-	power_info->power_setting_size = count;
+
+	if (count <= 0)
+		return 0;
 
 	ps = CAM_MEM_ZALLOC_ARRAY(count, sizeof(*ps), GFP_KERNEL);
 	if (!ps)
@@ -2309,10 +2255,6 @@ static int cam_config_mclk_reg(struct cam_sensor_power_ctrl_t *ctrl,
 					return rc;
 				}
 
-				//xiaomi add
-				cam_debug_record_key_message(-1,(void *)ctrl,(void *)soc_info,index,j,EVENT_POWER_DOWN);
-				//end
-
 				ps->data[0] =
 					soc_info->rgltr[j];
 			}
@@ -2434,9 +2376,6 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 	uint32_t                         seq_min_volt = 0;
 	uint32_t                         seq_max_volt = 0;
 	bool                             delay_skip = false;
-	//xiaomi add
-	int idx = 0;
-	//end
 
 	CAM_DBG(CAM_SENSOR_UTIL, "Enter");
 	if (!ctrl) {
@@ -2528,10 +2467,6 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 						goto power_up_failed;
 					}
 
-					//xiaomi add
-					idx = j;
-					//end
-
 					rc =  cam_soc_util_regulator_enable(
 					soc_info->rgltr[j],
 					soc_info->rgltr_name[j],
@@ -2566,10 +2501,6 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 				CAM_ERR(CAM_SENSOR_UTIL, "clk enable failed");
 				goto power_up_failed;
 			}
-
-			//xiaomi add
-			cam_debug_record_key_message(-1,(void *)ctrl,(void *)soc_info,index,idx,EVENT_POWER_UP);
-			//end
 			break;
 		case SENSOR_RESET:
 		case SENSOR_STANDBY:
@@ -2592,9 +2523,6 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 					"Error in handling VREG GPIO");
 				goto power_up_failed;
 			}
-			//xiaomi add
-			cam_debug_record_key_message(-1,(void *)ctrl,(void *)soc_info,index,-1,EVENT_POWER_UP);
-			//end
 			break;
 		case SENSOR_VANA:
 		case SENSOR_VANA1:
@@ -2675,10 +2603,6 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 					"Error in handling VREG GPIO");
 				goto power_up_failed;
 			}
-			//xiaomi add
-			idx = vreg_idx;
-			cam_debug_record_key_message(-1,(void *)ctrl,(void *)soc_info,index,idx,EVENT_POWER_UP);
-			//end
 			break;
 		default:
 			CAM_ERR(CAM_SENSOR_UTIL, "error power seq type %d",
@@ -2925,9 +2849,6 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 				[pd->seq_type],
 				(int) pd->config_val);
 
-			//xiaomi add
-			cam_debug_record_key_message(-1,(void *)ctrl,(void *)soc_info,index,0,EVENT_POWER_DOWN);
-			//end
 			break;
 		case SENSOR_VANA:
 		case SENSOR_VANA1:
@@ -2993,9 +2914,6 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 			if (ret < 0)
 				CAM_ERR(CAM_SENSOR_UTIL,
 					"Error disabling VREG GPIO");
-			//xiaomi add
-			cam_debug_record_key_message(-1,(void *)ctrl,(void *)soc_info,index,pd->seq_val,EVENT_POWER_DOWN);
-			//end
 			break;
 		default:
 			CAM_ERR(CAM_SENSOR_UTIL, "error power seq type %d",
@@ -3038,68 +2956,41 @@ void cam_sensor_utils_parse_pm_ctrl_flag(struct device_node *of_node,
 	}
 }
 
-int cam_sensor_util_add_read_buf_to_list(struct list_head *read_buf_list,
-	int32_t read_buffer_handle)
-{
-	struct cam_sensor_read_buf_list *tmp_buf;
-
-	tmp_buf = CAM_MEM_ZALLOC(sizeof(struct cam_sensor_read_buf_list), GFP_KERNEL);
-	if (!tmp_buf)
-		return -ENOMEM;
-
-	tmp_buf->read_buf_handle = read_buffer_handle;
-	list_add_tail(&(tmp_buf->list), read_buf_list);
-
-	return 0;
-}
-
-void cam_sensor_util_release_read_buf(struct list_head *read_buf_list)
-{
-	struct cam_sensor_read_buf_list *buf_list = NULL, *buf_next = NULL;
-
-	list_for_each_entry_safe(buf_list, buf_next,
-		read_buf_list, list) {
-		if (buf_list->read_buf_handle) {
-			cam_mem_put_cpu_buf(buf_list->read_buf_handle);
-		}
-
-		list_del(&(buf_list->list));
-		CAM_MEM_FREE(buf_list);
-	}
-}
 // xiaomi add
-static bool cam_power_sync_valid(struct cam_sensor_cci_client *client, int master)
-{
-	return client && client->cci_device < MAX_CCI_DEV &&
-		master >= 0 && master < MAX_MASTER_DEV;
-}
-
 void init_power_sync_mutex(struct cam_sensor_cci_client *cci_client, int master)
 {
-	if (!cam_power_sync_valid(cci_client, master))
-		return;
-
-	mutex_lock(&cam_power_sync_init_lock);
-	if (!cam_power_sync_initialized[cci_client->cci_device][master]) {
+	if ((cci_client) && ((cci_client->cci_device) < MAX_CCI_DEV) && (master < MAX_MASTER_DEV)){
+		CAM_DBG(CAM_SENSOR_UTIL, "[ParklensLog] init cam_power_up_sync_mutex cci[%d],master[%d]", cci_client->cci_device, master);
 		mutex_init(&cam_power_up_sync_mutex[cci_client->cci_device][master]);
-		cam_power_sync_initialized[cci_client->cci_device][master] = true;
+	} else if (!cci_client){
+		CAM_DBG(CAM_SENSOR_UTIL, "[ParklensLog] cci_client %pK", cci_client);
+	} else {
+		CAM_INFO(CAM_SENSOR_UTIL, "[ParklensLog] cci[%d]! MAX:%d, master[%d] MAX", cci_client->cci_device, MAX_CCI_DEV, master, MAX_MASTER_DEV);
 	}
-	mutex_unlock(&cam_power_sync_init_lock);
 }
 
 void lock_power_sync_mutex(struct cam_sensor_cci_client *cci_client, int master)
 {
-	if (!cam_power_sync_valid(cci_client, master))
-		return;
-
-	init_power_sync_mutex(cci_client, master);
-	mutex_lock(&cam_power_up_sync_mutex[cci_client->cci_device][master]);
+	if ((cci_client) && ((cci_client->cci_device) < MAX_CCI_DEV) && (master < MAX_MASTER_DEV)){
+		CAM_DBG(CAM_SENSOR_UTIL, "[ParklensLog] mutex_lock cci[%d],master[%d]", cci_client->cci_device, master);
+		mutex_lock(&cam_power_up_sync_mutex[cci_client->cci_device][master]);
+	} else if (!cci_client){
+		CAM_INFO(CAM_SENSOR_UTIL, "[ParklensLog] cci_client %pK", cci_client);
+	} else {
+		CAM_INFO(CAM_SENSOR_UTIL, "[ParklensLog] cci[%d]! MAX:%d, master[%d] MAX", cci_client->cci_device, MAX_CCI_DEV, master, MAX_MASTER_DEV);
+	}
 }
 
 void unlock_power_sync_mutex(struct cam_sensor_cci_client *cci_client, int master)
 {
-	if (cam_power_sync_valid(cci_client, master))
+	if ((cci_client) && ((cci_client->cci_device) < MAX_CCI_DEV) && (master < MAX_MASTER_DEV)){
+		CAM_DBG(CAM_SENSOR_UTIL, "[ParklensLog] mutex_unlock cci[%d],master[%d]", cci_client->cci_device, master);
 		mutex_unlock(&cam_power_up_sync_mutex[cci_client->cci_device][master]);
+	} else if (!cci_client){
+		CAM_INFO(CAM_SENSOR_UTIL, "[ParklensLog] cci_client %pK", cci_client);
+	} else {
+		CAM_INFO(CAM_SENSOR_UTIL, "[ParklensLog] cci[%d]! MAX:%d, master[%d] MAX", cci_client->cci_device, MAX_CCI_DEV, master, MAX_MASTER_DEV);
+	}
 }
 
 int cam_hw_notify_v4l2_error_event(
@@ -3107,7 +2998,7 @@ int cam_hw_notify_v4l2_error_event(
 	uint32_t error_type, uint32_t error_code)
 {
 	int                        rc = 0;
-	struct cam_req_mgr_message req_msg = {0};
+	struct cam_req_mgr_message req_msg;
 
 	if (ctrl != NULL)
 	{
@@ -3186,3 +3077,4 @@ uint32_t cam_hw_get_cci_ops(struct i2c_settings_list *i2c_list)
 	return error_code;
 }
 // xiaomi add
+

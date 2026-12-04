@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2019, 2021 The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/of.h>
@@ -321,8 +321,6 @@ int32_t cam_sensor_parse_dt(struct cam_sensor_ctrl_t *s_ctrl)
 
 	/* Initialize mutex */
 	mutex_init(&(s_ctrl->cam_sensor_mutex));
-	mutex_init(&(s_ctrl->read_buf_lock));
-	INIT_LIST_HEAD(&(s_ctrl->read_buf_list));
 	init_power_sync_mutex(s_ctrl->io_master_info.cci_client, s_ctrl->cci_i2c_master);//xiaomi add
 
 	/* Initialize default parameters */

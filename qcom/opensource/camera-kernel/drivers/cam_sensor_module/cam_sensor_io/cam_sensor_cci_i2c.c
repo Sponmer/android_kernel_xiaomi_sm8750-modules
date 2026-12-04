@@ -36,9 +36,9 @@ int32_t cam_cci_i2c_read(struct cam_sensor_cci_client *cci_client,
 		core, ioctl, VIDIOC_MSM_CCI_CFG, &cci_ctrl);
 	if (rc < 0) {
 		if (is_probing)
-			CAM_INFO(CAM_SENSOR_IO, "rc = %d", rc);
+			CAM_INFO(CAM_SENSOR, "rc = %d", rc);
 		else
-			CAM_ERR(CAM_SENSOR_IO, "rc = %d", rc);
+			CAM_ERR(CAM_SENSOR, "rc = %d", rc);
 		return rc;
 	}
 
@@ -70,7 +70,7 @@ int32_t cam_camera_cci_i2c_read_seq(struct cam_sensor_cci_client *cci_client,
 	if ((addr_type >= CAMERA_SENSOR_I2C_TYPE_MAX)
 		|| (data_type >= CAMERA_SENSOR_I2C_TYPE_MAX)
 		|| (num_byte > I2C_REG_DATA_MAX)) {
-		CAM_ERR(CAM_SENSOR_IO, "addr_type %d num_byte %d", addr_type,
+		CAM_ERR(CAM_SENSOR, "addr_type %d num_byte %d", addr_type,
 			num_byte);
 		return rc;
 	}
@@ -90,14 +90,14 @@ int32_t cam_camera_cci_i2c_read_seq(struct cam_sensor_cci_client *cci_client,
 	rc = v4l2_subdev_call(cci_client->cci_subdev,
 		core, ioctl, VIDIOC_MSM_CCI_CFG, &cci_ctrl);
 	if (rc < 0) {
-		CAM_ERR(CAM_SENSOR_IO, "CCI config failed rc = %d", rc);
+		CAM_ERR(CAM_SENSOR, "CCI config failed rc = %d", rc);
 		goto end;
 	}
 	rc = cci_ctrl.status;
-	CAM_DBG(CAM_SENSOR_IO, "addr = 0x%x, rc = %d", addr, rc);
+	CAM_DBG(CAM_SENSOR, "addr = 0x%x, rc = %d", addr, rc);
 	for (i = 0; i < num_byte; i++) {
 		data[i] = buf[i];
-		CAM_DBG(CAM_SENSOR_IO, "Byte %d: Data: 0x%x\n", i, data[i]);
+		CAM_DBG(CAM_SENSOR, "Byte %d: Data: 0x%x\n", i, data[i]);
 	}
 
 end:
@@ -132,7 +132,7 @@ static int32_t cam_cci_i2c_write_table_cmd(
 	rc = v4l2_subdev_call(client->cci_client->cci_subdev,
 		core, ioctl, VIDIOC_MSM_CCI_CFG, &cci_ctrl);
 	if (rc < 0) {
-		CAM_ERR(CAM_SENSOR_IO, "Failed rc = %d", rc);
+		CAM_ERR(CAM_SENSOR, "Failed rc = %d", rc);
 		return rc;
 	}
 	rc = cci_ctrl.status;
@@ -174,8 +174,7 @@ int32_t cam_cci_i2c_write_continuous_table(
 static int32_t cam_cci_i2c_compare(struct cam_sensor_cci_client *client,
 	uint32_t addr, uint16_t data, uint16_t data_mask,
 	enum camera_sensor_i2c_type data_type,
-	enum camera_sensor_i2c_type addr_type,
-	uint32_t *read_data) // xiaomi
+	enum camera_sensor_i2c_type addr_type)
 {
 	int32_t rc;
 	uint32_t reg_data = 0;
@@ -188,13 +187,11 @@ static int32_t cam_cci_i2c_compare(struct cam_sensor_cci_client *client,
 	reg_data = reg_data & 0xFFFF;
 	/* xiaomi add I2C trace begin */
 	trace_poll_i2c_compare(data, (reg_data & ~data_mask));
-
-	*read_data = reg_data;
 	/* xiaomi add I2C trace end */
 	if (data == (reg_data & ~data_mask))
 		return I2C_COMPARE_MATCH;
 	else {
-		CAM_WARN(CAM_SENSOR_IO,
+		CAM_WARN(CAM_SENSOR,
 			"mismatch: reg_data 0x%x: data: 0x%x, data_mask: 0x%x",
 			reg_data, data, data_mask);
 		return I2C_COMPARE_MISMATCH;
@@ -209,19 +206,18 @@ int32_t cam_cci_i2c_poll(struct cam_sensor_cci_client *client,
 {
 	int32_t rc = -EINVAL;
 	int32_t i = 0;
-	int32_t read_data = 0; // xiaomi add
 
-	CAM_DBG(CAM_SENSOR_IO, "addr: 0x%x data: 0x%x dt: %d",
+	CAM_DBG(CAM_SENSOR, "addr: 0x%x data: 0x%x dt: %d",
 		addr, data, data_type);
 
 	if (delay_ms > MAX_POLL_DELAY_MS) {
-		CAM_ERR(CAM_SENSOR_IO, "invalid delay = %d max_delay = %d",
+		CAM_ERR(CAM_SENSOR, "invalid delay = %d max_delay = %d",
 			delay_ms, MAX_POLL_DELAY_MS);
 		return -EINVAL;
 	}
 	for (i = 0; i < delay_ms; i++) {
 		rc = cam_cci_i2c_compare(client,
-			addr, data, data_mask, data_type, addr_type, &read_data); // xiaomi modify
+			addr, data, data_mask, data_type, addr_type);
 		if (!rc)
 			return rc;
 
@@ -229,15 +225,11 @@ int32_t cam_cci_i2c_poll(struct cam_sensor_cci_client *client,
 	}
 
 	/* If rc is 1 then read is successful but poll is failure */
-	// xiaomi modify begin
-	if (I2C_COMPARE_MISMATCH == rc)
-		CAM_WARN(CAM_SENSOR_IO, "compare mismatch: addr:0x%x data:0x%x "
-			"read data:[0x%x] rc = %d",
-			addr, data, read_data, rc);
-	// xiaomi modify end
+	if (rc == 1)
+		CAM_ERR(CAM_SENSOR, "poll failed rc=%d(non-fatal)",	rc);
 
 	if (rc < 0)
-		CAM_ERR(CAM_SENSOR_IO, "poll failed rc=%d", rc);
+		CAM_ERR(CAM_SENSOR, "poll failed rc=%d", rc);
 
 	return rc;
 }
@@ -253,7 +245,7 @@ int32_t cam_sensor_cci_i2c_util(struct cam_sensor_cci_client *cci_client,
 	rc = v4l2_subdev_call(cci_client->cci_subdev,
 		core, ioctl, VIDIOC_MSM_CCI_CFG, &cci_ctrl);
 	if (rc < 0) {
-		CAM_ERR(CAM_SENSOR_IO, "Failed rc = %d", rc);
+		CAM_ERR(CAM_SENSOR, "Failed rc = %d", rc);
 		return rc;
 	}
 	return cci_ctrl.status;

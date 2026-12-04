@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/device.h>
@@ -34,6 +34,24 @@ static void cam_cpas_update_monitor_array(struct cam_hw_info *cpas_hw,
 static void cam_cpas_dump_monitor_array(
 	struct cam_hw_info *cpas_hw);
 static int cam_cpas_log_vote(struct cam_hw_info *cpas_hw, bool ddr_only);
+
+static struct cam_cpas_subpart_info g_cam_cpas_camera_subpart_info = {
+	.num_bits = 8,
+	/*
+	 * Below fuse indexing is based on software fuse definition which is in SMEM and provided
+	 * by XBL team.
+	 */
+	.hw_bitmap_mask = {
+		{CAM_CPAS_CAM_FUSE, BIT(0)},
+		{CAM_CPAS_ISP_FUSE, BIT(0)},
+		{CAM_CPAS_ISP_FUSE, BIT(1)},
+		{CAM_CPAS_ISP_FUSE, BIT(2)},
+		{CAM_CPAS_SFE_FUSE, BIT(0)},
+		{CAM_CPAS_SFE_FUSE, BIT(1)},
+		{CAM_CPAS_SFE_FUSE, BIT(2)},
+		{CAM_CPAS_CUSTOM_FUSE, BIT(0)},
+	}
+};
 
 static void cam_cpas_process_drv_bw_overrides(
 	struct cam_cpas_bus_client *bus_client, uint64_t *high_ab, uint64_t *high_ib,
@@ -1298,7 +1316,6 @@ static int cam_cpas_util_set_camnoc_axi_drv_clk_rate(struct cam_hw_soc_info *soc
 	int64_t drv_high_clk_rate = 0, drv_low_clk_rate = 0;
 	struct cam_soc_util_clk_rates rt_clk_rates = {0};
 	int i, rc = 0;
-	int32_t clk_lvl = 0;
 
 	if (!soc_private->enable_cam_clk_drv) {
 		CAM_ERR(CAM_CPAS, "Clk DRV not enabled, can't set clk rates through cesta APIs");
@@ -1377,16 +1394,6 @@ static int cam_cpas_util_set_camnoc_axi_drv_clk_rate(struct cam_hw_soc_info *soc
 		cam_cpas_util_validate_rt_camnoc_clk_rate(cpas_core, soc_info, rt_clk_rates,
 				hw_client_idx);
 
-		rc = cam_soc_util_get_clk_level(soc_info, drv_high_clk_rate,
-			soc_info->src_clk_idx, &clk_lvl);
-		if (rc) {
-			CAM_ERR(CAM_CPAS, "failed to get clk lvl: %d, src clk idx: %d, drv clk rate %lld",
-				rc, soc_info->src_clk_idx, drv_high_clk_rate);
-			return rc;
-		}
-
-		cpas_core->drv_axi_bw_calc_lvl = clk_lvl;
-
 		rc = cam_soc_util_set_src_clk_rate(soc_info, hw_client_idx,
 			drv_high_clk_rate, drv_low_clk_rate);
 		if (rc) {
@@ -1423,20 +1430,16 @@ static int cam_cpas_util_set_camnoc_axi_drv_clk_rate(struct cam_hw_soc_info *soc
 static int cam_cpas_util_set_max_camnoc_axi_clk_rate(struct cam_cpas *cpas_core,
 	struct cam_hw_soc_info *soc_info)
 {
-	int rc;
-	enum cam_vote_level highest_level;
+	int rc, highest_level = 0;
 	int64_t applied_rate = 0;
 	const struct camera_debug_settings *cam_debug = NULL;
 	struct cam_cpas_private_soc *soc_private =
 		(struct cam_cpas_private_soc *) soc_info->soc_private;
 
-	CAM_DBG(CAM_CPAS,
-		"Finding max of hlos axi floor lvl: %d, hlos axi lvl: %d, drv axi lvl: %d",
-		cpas_core->hlos_axi_floor_lvl, cpas_core->hlos_axi_bw_calc_lvl,
-		cpas_core->drv_axi_bw_calc_lvl);
+	CAM_DBG(CAM_CPAS, "Finding max of hlos axi floor lvl: %d and hlos axi lvl: %d",
+		cpas_core->hlos_axi_floor_lvl, cpas_core->hlos_axi_bw_calc_lvl);
 
 	highest_level = max(cpas_core->hlos_axi_floor_lvl, cpas_core->hlos_axi_bw_calc_lvl);
-	highest_level = max(highest_level, cpas_core->drv_axi_bw_calc_lvl);
 	rc = cam_soc_util_get_valid_clk_rate(soc_info, highest_level, &applied_rate);
 	if (rc) {
 		CAM_ERR(CAM_CPAS,
@@ -1648,7 +1651,7 @@ static int cam_cpas_util_translate_client_paths(
 			*path_data_type %= CAM_CPAS_MAX_GRAN_PATHS_PER_CLIENT;
 
 		if (*path_data_type >= CAM_CPAS_PATH_DATA_MAX) {
-			CAM_ERR(CAM_CPAS, "index Invalid: %d", *path_data_type);
+			CAM_ERR(CAM_CPAS, "index Invalid: %d", path_data_type);
 			return -EINVAL;
 		}
 	}
@@ -2798,7 +2801,7 @@ static int cam_cpas_hw_start(void *hw_priv, void *start_args,
 	if (!ahb_vote || !cmd_hw_start->axi_vote)
 		return -EINVAL;
 
-	if (ahb_vote->vote.level == CAM_SUSPEND_VOTE) {
+	if (!ahb_vote->vote.level) {
 		CAM_ERR(CAM_CPAS, "Invalid vote ahb[%d]",
 			ahb_vote->vote.level);
 		return -EINVAL;
@@ -2901,14 +2904,6 @@ static int cam_cpas_hw_start(void *hw_priv, void *start_args,
 			atomic_set(&cpas_core->soc_access_count, 0);
 			CAM_ERR(CAM_CPAS, "enable_resorce failed, rc=%d", rc);
 			goto remove_ahb_vote;
-		}
-
-		if (cpas_core->internal_ops.handle_reset_res_control) {
-			rc = cpas_core->internal_ops.handle_reset_res_control(cpas_hw);
-			if (rc) {
-				CAM_WARN(CAM_CPAS, "failed in reset resource control rc=%d", rc);
-				/* Do not return error, passthrough */
-			}
 		}
 
 		if (cpas_core->internal_ops.qchannel_handshake) {
@@ -3794,11 +3789,7 @@ static void cam_cpas_dump_monitor_array(
 					"BW [%s] : HLOS ab=%lld, ib=%lld, DRV high_ab=%lld, high_ib=%lld, low_ab=%lld, low_ib=%lld",
 					entry->axi_info[j].axi_port_name,
 					entry->axi_info[j].applied_bw.hlos_vote.ab,
-					entry->axi_info[j].applied_bw.hlos_vote.ib,
-					entry->axi_info[j].applied_bw.drv_vote.high.ab,
-					entry->axi_info[j].applied_bw.drv_vote.high.ib,
-					entry->axi_info[j].applied_bw.drv_vote.low.ab,
-					entry->axi_info[j].applied_bw.drv_vote.low.ib);
+					entry->axi_info[j].applied_bw.hlos_vote.ib);
 		}
 
 		if (cpas_core->regbase_index[CAM_CPAS_REG_RPMH] != -1) {
@@ -4414,11 +4405,12 @@ static bool cam_cpas_is_configuration_allowed(
 	if ((cache_info->ref_cnt > 0) &&
 		(cache_info->mode != sys_cache_info->mode) &&
 		(cache_info->op_type != sys_cache_info->op_type)) {
-		CAM_ERR(CAM_CPAS,
-			"Can not be configured in middle of usage, ref_cnt = %d old param: scid %d  mode: %d op_type: %d new param: scid %d mode: %d op_type: %d",
-			cache_info->ref_cnt, sys_cache_info->type, sys_cache_info->mode,
+		CAM_ERR(CAM_CPAS, "can't be configured in middle of usage ref_cnt = %d",
+			cache_info->ref_cnt);
+		CAM_ERR(CAM_CPAS, "old param: scid %d  mode: %d op_type: %d new param: scid %d mode: %d op_type: %d",
+			sys_cache_info->type, sys_cache_info->mode,
 			sys_cache_info->op_type, cache_info->type,
-			cache_info->mode, cache_info->op_type);
+			cache_info->ref_cnt, cache_info->mode, cache_info->op_type);
 		allow = false;
 	} else if (((cache_info->ref_cnt > 0) &&
 			(cache_info->mode == sys_cache_info->mode) &&
@@ -5324,6 +5316,7 @@ int cam_cpas_hw_probe(struct platform_device *pdev,
 	if (rc)
 		goto disable_soc_res;
 
+	cpas_core->cam_subpart_info = &g_cam_cpas_camera_subpart_info;
 
 	rc = cam_get_subpart_info(&soc_private->part_info, CAM_CPAS_CAMERA_INSTANCES);
 	if (rc) {

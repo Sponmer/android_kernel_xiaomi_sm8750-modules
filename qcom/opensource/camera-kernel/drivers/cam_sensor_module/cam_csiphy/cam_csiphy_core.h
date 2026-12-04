@@ -29,6 +29,7 @@ extern uint64_t xm_mipi_kmd_setting;
 //#define XM_MIPI_KMD_GET_CTRL_FLAG_VAL(ctl_no, flag, val)	do{char *p1=flag; *p1=XM_MIPI_KMD_GET_CTRL_FLAG(ctl_no); char *p2=val; *p2=XM_MIPI_KMD_GET_CTRL_VAL(ctl_no);} while(0)
 
 #define XM_MIPI_KMD_CLEAR_CTRL_VAL(ctl_no)		(xm_mipi_kmd_setting &= (~((uint64_t)0x0F<<(ctl_no<<2))))
+#define XM_MIPI_KMD_CLEAR_CTRL_FLAG(ctl_no)			(xm_mipi_kmd_setting &= (~(uint64_t)1<<(ctl_no+56)))
 #define XM_MIPI_KMD_SET_CTRL_FLAG(ctl_no)			(xm_mipi_kmd_setting |= ((uint64_t)1<<(ctl_no+56)))
 #define XM_MIPI_KMD_SET_CTRL_VAL(ctl_no, val)		(xm_mipi_kmd_setting |= (((uint64_t)val&0x0F)<<(ctl_no<<2)))
 #define XM_MIPI_KMD_SET_CTRL_FLAG_VAL(ctl_no, val)	do{XM_MIPI_KMD_CLEAR_CTRL_VAL(ctl_no);XM_MIPI_KMD_SET_CTRL_FLAG(ctl_no); XM_MIPI_KMD_SET_CTRL_VAL(ctl_no, val);} while(0)

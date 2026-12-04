@@ -39,7 +39,7 @@
 #include <linux/cred.h>
 #include <linux/uidgid.h>
 
-unsigned int msger_siwtches = COC_ENABLE | DPM_ENABLE | MM_ENABLE;
+unsigned int msger_siwtches = COC_ENABLE;
 static struct cammsger_dev c_msger_dev;
 static struct submodule submodules[] = {
 	//{init, write, read, pool, ioctl, release}

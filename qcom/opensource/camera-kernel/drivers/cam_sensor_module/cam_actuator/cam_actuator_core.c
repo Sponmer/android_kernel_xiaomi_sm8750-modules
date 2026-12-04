@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
- * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
 #include <linux/module.h>
@@ -404,7 +404,6 @@ int32_t cam_actuator_apply_request(struct cam_req_mgr_apply_request *apply)
 {
 	int32_t rc = 0, request_id, del_req_id;
 	struct cam_actuator_ctrl_t *a_ctrl = NULL;
-	struct i2c_settings_array *i2c_set = NULL;
 
 	if (!apply) {
 		CAM_ERR(CAM_ACTUATOR, "Invalid Input Args");
@@ -436,24 +435,23 @@ int32_t cam_actuator_apply_request(struct cam_req_mgr_apply_request *apply)
 			goto release_mutex;
 		}
 	}
+	del_req_id = (request_id +
+		MAX_PER_FRAME_ARRAY - MAX_SYSTEM_PIPELINE_DELAY) %
+		MAX_PER_FRAME_ARRAY;
 
-	for (del_req_id = 0; del_req_id < MAX_PER_FRAME_ARRAY; del_req_id++) {
-		i2c_set = &(a_ctrl->i2c_data.per_frame[del_req_id]);
-		if ((i2c_set->is_settings_valid == 1) &&
-			(apply->request_id > (i2c_set->request_id + MAX_SYSTEM_PIPELINE_DELAY))) {
-			CAM_DBG(CAM_ACTUATOR, "Clean up per frame[%d] = %lld",
-				del_req_id, i2c_set->request_id);
-			i2c_set->request_id = 0;
-			rc = delete_request(i2c_set);
-			if (rc < 0) {
-				CAM_ERR(CAM_ACTUATOR,
-					"Fail deleting the req: %d err: %d\n",
-					del_req_id, rc);
-				goto release_mutex;
-			}
+	if (apply->request_id >
+		a_ctrl->i2c_data.per_frame[del_req_id].request_id) {
+		a_ctrl->i2c_data.per_frame[del_req_id].request_id = 0;
+		rc = delete_request(&a_ctrl->i2c_data.per_frame[del_req_id]);
+		if (rc < 0) {
+			CAM_ERR(CAM_ACTUATOR,
+				"Fail deleting the req: %d err: %d\n",
+				del_req_id, rc);
+			goto release_mutex;
 		}
+	} else {
+		CAM_DBG(CAM_ACTUATOR, "No Valid Req to clean Up");
 	}
-	CAM_DBG(CAM_ACTUATOR, "Req Per frame validation check Finished");
 
 release_mutex:
 	mutex_unlock(&(a_ctrl->actuator_mutex));
@@ -575,6 +573,7 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 	struct cam_cmd_buf_desc   *cmd_desc = NULL;
 	struct cam_actuator_soc_private *soc_private = NULL;
 	struct cam_sensor_power_ctrl_t  *power_info = NULL;
+	size_t                           packet_size = 0;
 	bool    parklens_power_down = true; //xiaomi add
 	int32_t parklens_state      = 0;    //xiaomi add
 
@@ -615,9 +614,26 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 	remain_len -= (size_t)config.offset;
 	csl_packet_u = (struct cam_packet *)
 		(generic_pkt_ptr + (uint32_t)config.offset);
-	rc = cam_packet_util_copy_pkt_to_kmd(csl_packet_u, &csl_packet, remain_len);
-	if (rc) {
-		CAM_ERR(CAM_ACTUATOR, "Copying packet to KMD failed");
+	packet_size = csl_packet_u->header.size;
+	if (packet_size <= remain_len) {
+		rc = cam_common_mem_kdup((void **)&csl_packet,
+			csl_packet_u, packet_size);
+		if (rc) {
+			CAM_ERR(CAM_ACTUATOR, "Alloc and copy request: %lld packet fail",
+				csl_packet_u->header.request_id);
+			goto put_buf;
+		}
+	} else {
+		CAM_ERR(CAM_ACTUATOR, "Invalid packet header size %u",
+			packet_size);
+		rc = -EINVAL;
+		goto put_buf;
+	}
+
+	if (cam_packet_util_validate_packet(csl_packet,
+		remain_len)) {
+		CAM_ERR(CAM_ACTUATOR, "Invalid packet params");
+		rc = -EINVAL;
 		goto end;
 	}
 
@@ -718,8 +734,8 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 				}
 
 				if(parklens_power_down == true) {
-					CAM_DBG(MI_PARKLENS,
-						"[ParklensLog] need power up again");
+				 	CAM_DBG(MI_PARKLENS,
+				 		"[ParklensLog] need power up again");
 				/* xiaomi modify end */
 					rc = cam_sensor_update_power_settings(
 						cmd_buf,
@@ -840,7 +856,7 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 		i2c_reg_settings = &i2c_data->per_frame[
 			csl_packet->header.request_id % MAX_PER_FRAME_ARRAY];
 
-		i2c_reg_settings->request_id =
+		 i2c_reg_settings->request_id =
 			csl_packet->header.request_id;
 		i2c_reg_settings->is_settings_valid = 1;
 		offset = (uint32_t *)&csl_packet->payload_flex;
@@ -924,20 +940,9 @@ int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 			goto end;
 		}
 
-		mutex_lock(&(a_ctrl->read_buf_lock));
-		rc = cam_sensor_util_add_read_buf_to_list(&(a_ctrl->read_buf_list),
-			io_cfg->mem_handle[0]);
-		if (rc < 0) {
-			CAM_ERR(CAM_ACTUATOR, "Add read buf to list failed rc:%d", rc);
-			mutex_unlock(&(a_ctrl->read_buf_lock));
-			goto end;
-		}
-		mutex_unlock(&(a_ctrl->read_buf_lock));
-
-		rc = cam_sensor_i2c_read_and_write_data(
+		rc = cam_sensor_i2c_read_data(
 			&i2c_read_settings,
 			&a_ctrl->io_master_info);
-		// xiaomi change end
 		if (rc < 0) {
 			CAM_ERR(CAM_ACTUATOR, "cannot read data, rc:%d", rc);
 			delete_request(&i2c_read_settings);
@@ -1295,7 +1300,7 @@ int32_t cam_actuator_driver_cmd(struct cam_actuator_ctrl_t *a_ctrl,
 		rc = cam_actuator_i2c_pkt_parse(a_ctrl, arg);
 		if (rc < 0) {
 			if (rc == -EBADR)
-				CAM_INFO(CAM_ACTUATOR,
+				CAM_DBG(CAM_ACTUATOR,
 					"Failed in actuator Parsing, it has been flushed");
 			else
 				CAM_ERR(CAM_ACTUATOR,
@@ -1336,9 +1341,6 @@ int32_t cam_actuator_driver_cmd(struct cam_actuator_ctrl_t *a_ctrl,
 	}
 
 release_mutex:
-	mutex_lock(&(a_ctrl->read_buf_lock));
-	cam_sensor_util_release_read_buf(&(a_ctrl->read_buf_list));
-	mutex_unlock(&(a_ctrl->read_buf_lock));
 	mutex_unlock(&(a_ctrl->actuator_mutex));
 
 	return rc;
@@ -1416,8 +1418,8 @@ static int32_t parklens_thread_func(void *arg)
 	struct i2c_settings_list *i2c_list_last = NULL;
 	struct parklens_wake_lock parklens_wakelock;
 	unsigned short sleeptime = PARKLENS_SLEEPTIME;
-	int parklens_step = 25, i = 0, wait_result = 0;
-	int32_t parklens_opcode = 0, rc = 0, j = 0;
+	int parklens_step = 10, i = 0, wait_result = 0;
+	int32_t parklens_opcode = 0, rc = 0;
 	uint32_t size = 0;
 
 	if (!arg) {
@@ -1434,7 +1436,7 @@ static int32_t parklens_thread_func(void *arg)
 			(struct i2c_settings_array *)(&(a_ctrl->i2c_data.parklens_settings));
 		power_info = &soc_private->power_info;
 
-		rc = parklens_wake_lock_create(&parklens_wakelock,"parklens_wakeup");
+ 		rc = parklens_wake_lock_create(&parklens_wakelock,"parklens_wakeup");
 		if (rc < 0) {
 			parklens_atomic_set(&(parklens_ctrl->exit_result),
 				PARKLENS_EXIT_CREATE_WAKELOCK_FAILED);
@@ -1488,49 +1490,6 @@ static int32_t parklens_thread_func(void *arg)
 					sleeptime = PARKLENS_SLEEPTIME;
 				i2c_list->i2c_settings.delay = 0;
 
-				switch (i2c_list->op_code) {
-					case CAM_SENSOR_I2C_WRITE_RANDOM:
-					case CAM_SENSOR_I2C_WRITE_BURST:
-					case CAM_SENSOR_I2C_WRITE_SEQ: {
-						for (j = 0;j < i2c_list->i2c_settings.size;j++) {
-							CAM_DBG(MI_PARKLENS,"actuator name %s Write, request id %d, j=[%d], reg_addr 0x%x, 0x%x", a_ctrl->device_name,
-								i2c_set->request_id, j, i2c_list->i2c_settings.reg_setting[j].reg_addr,
-								i2c_list->i2c_settings.reg_setting[j].reg_data);
-							trace_cam_i2c_write_log_event("[ACTUATORSETTINGS]", a_ctrl->device_name,
-								i2c_set->request_id, j, "WRITE", i2c_list->i2c_settings.reg_setting[j].reg_addr,
-								i2c_list->i2c_settings.reg_setting[j].reg_data);
-						}
-						break;
-					}
-					case CAM_SENSOR_I2C_POLL: {
-						for (j = 0;j < i2c_list->i2c_settings.size;j++) {
-							i2c_list->i2c_settings.delay = sleeptime;
-							sleeptime = 0;
-							CAM_DBG(MI_PARKLENS, "actuator name  %s POLL, request id %d, j=[%d], reg_addr 0x%x, 0x%x",a_ctrl->device_name,
-								i2c_set->request_id, j,i2c_list->i2c_settings.reg_setting[j].reg_addr,
-								i2c_list->i2c_settings.reg_setting[j].reg_data);
-							trace_cam_i2c_write_log_event("[ACTUATORSETTINGS]", a_ctrl->device_name,
-								i2c_set->request_id, j, "POLL", i2c_list->i2c_settings.reg_setting[j].reg_addr,
-								i2c_list->i2c_settings.reg_setting[j].reg_data);
-						}
-						break;
-					}
-					case CAM_SENSOR_I2C_READ_RANDOM:
-					case CAM_SENSOR_I2C_READ_SEQ: {
-						for (j = 0;j < i2c_list->i2c_settings.size;j++) {
-							CAM_DBG(MI_PARKLENS, "actuator name  %s READ, request id %d, j=[%d], reg_addr 0x%x, 0x%x",a_ctrl->device_name,
-								i2c_set->request_id, j,i2c_list->i2c_settings.reg_setting[j].reg_addr,
-								i2c_list->i2c_settings.reg_setting[j].reg_data);
-							trace_cam_i2c_write_log_event("[ACTUATORSETTINGS]", a_ctrl->device_name,
-								i2c_set->request_id, j, "READ", i2c_list->i2c_settings.reg_setting[j].reg_addr,
-								i2c_list->i2c_settings.reg_setting[j].reg_data);
-						}
-						break;
-					}
-					default:
-						break;
-				}
-
 				rc = cam_actuator_i2c_modes_util(
 					&(a_ctrl->io_master_info),
 					i2c_list);
@@ -1564,13 +1523,11 @@ static int32_t parklens_thread_func(void *arg)
 			}
 		}
 
-		if (0 != sleeptime) {
-			wait_result = parklens_wait_queue_timeout(
+		wait_result = parklens_wait_queue_timeout(
 				parklens_ctrl->parklens_wait_queue,\
 				(parklens_atomic_read(&(parklens_ctrl->parklens_opcode)) >= \
 				EXIT_PARKLENS_WITH_POWERDOWN),\
 				msecs_to_jiffies(sleeptime));
-		}
 
 		if ((wait_result > 0) || ( (-ERESTARTSYS) == wait_result)) {
 			CAM_DBG(MI_PARKLENS,

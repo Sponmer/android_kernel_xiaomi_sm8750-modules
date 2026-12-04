@@ -935,6 +935,7 @@ DEFINE_SIMPLE_ATTRIBUTE(tpg_1_4_shdr_line_offset1,
 
 int tpg_1_4_layer_init(struct tpg_hw *hw)
 {
+	int rc = 0;
 	struct dentry *dbgfileptr_parent = NULL;
 	char dir_name[160];
 
@@ -944,9 +945,8 @@ int tpg_1_4_layer_init(struct tpg_hw *hw)
 	dbgfileptr_parent = debugfs_create_dir(dir_name, NULL);
 	if (!dbgfileptr_parent) {
 		CAM_ERR(CAM_TPG, "Debug fs could not create directory");
-		return -ENOENT;
+		rc = -ENOENT;
 	}
-
 	debugfs_create_file("tpg_xcfa_test", 0644,
 		dbgfileptr_parent, hw, &tpg_1_4_xcfa_test);
 	debugfs_create_file("tpg_shdr_overlap_test", 0644,
@@ -959,5 +959,5 @@ int tpg_1_4_layer_init(struct tpg_hw *hw)
 		dbgfileptr_parent, hw, &tpg_1_4_shdr_line_offset1);
 	// xiaomi modify
 	CAM_DBG(CAM_TPG, "Layer init called");
-	return 0;
+	return rc;
 }

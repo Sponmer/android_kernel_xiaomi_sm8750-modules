@@ -58,6 +58,7 @@ void try_to_free_file_cache(int target_pid) {
 		return;
 	}
 	task = get_pid_task(pid, PIDTYPE_PID);
+	put_pid(pid);
 	if ( !task ) {
 		m_pr(LTYPE_MM, "[%s] target_pid(%d) can not find task_struct.", __func__, target_pid);
 		return;
@@ -85,14 +86,13 @@ void try_to_free_file_cache(int target_pid) {
 			spin_unlock(&inode->i_lock);
 			continue;
 		}
-		atomic_inc(&inode->i_count);
-		spin_unlock(&inode->i_lock);
-
 		entry = kmalloc(sizeof(struct inode_entry), GFP_ATOMIC);
-		if(!entry) {
-			iput(inode);
+		if (!entry) {
+			spin_unlock(&inode->i_lock);
 			continue;
 		}
+		atomic_inc(&inode->i_count);
+		spin_unlock(&inode->i_lock);
 		entry->inode = inode;
 		list_add_tail(&entry->list, &inode_list);
 		count++;
@@ -113,7 +113,6 @@ void try_to_free_file_cache(int target_pid) {
 
 out:
 	put_task_struct(task);
-	put_pid(pid);
 }
 int cam_mm_rw(struct file *fp, char *buff, int length, u8 *hit)
 {
