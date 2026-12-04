@@ -16,6 +16,9 @@
 #include <linux/fb.h>
 #include <linux/poll.h>
 #include <linux/kthread.h>
+#include <asm/cpufeature.h>
+#include <asm/sysreg.h>
+#include <linux/math64.h>
 #include "mi_cam.h"
 #define CREATE_TRACE_POINTS
 #include "mi_cam_trace.h"
@@ -56,7 +59,7 @@ static bool micam_read_amu_counter_delta(struct micam_amu_data *arch_data)
 	mem_stall = read_sysreg_s(SYS_AMEVCNTR0_MEM_STALL);
 	amu_cyc = read_sysreg_s(SYS_AMEVCNTR0_CORE_EL0);
 	if (unlikely(!(mem_stall && amu_cyc))) {
-		pr_err("%s failed: mem_stall=%llu amu_cyc=%llu\n", __func__, mem_stall, amu_cyc);
+		pr_warn_ratelimited("%s failed: mem_stall=%llu amu_cyc=%llu\n", __func__, mem_stall, amu_cyc);
 		return false;
 	} else {
 		if (unlikely(mem_stall < arch_data->mem_stall)) { //MEM_STALL counter wrap
@@ -90,7 +93,11 @@ u64 micam_calibrate_cpu_cycles(u64 wallclock, int cpu, u64 raw_cycles_delta)
 	struct micam_dev *micam_dev = &cam_dev;
 	struct micam_amu_data *arch_data = &per_cpu(micam_amu_data, raw_smp_processor_id());
 
-	enable_feature = micam_dev->enable_feature;
+	enable_feature = READ_ONCE(micam_dev->enable_feature);
+
+	/* Reading AMU registers on an unsupported CPU can trap. */
+	if (!cpu_has_amu_feat(raw_smp_processor_id()) || !cpu_has_amu_feat(cpu))
+		return raw_cycles_delta;
 
 	//Not Camera scene, update counters and return raw cycles
 	if (!enable_feature) {
@@ -106,19 +113,22 @@ u64 micam_calibrate_cpu_cycles(u64 wallclock, int cpu, u64 raw_cycles_delta)
 
 	//start to calibrate target cpu cycles
 	arch_data = &per_cpu(micam_amu_data, cpu);
-	mem_stall_delta = arch_data->mem_stall_delta;
-	amu_cyc_delta = arch_data->amu_cyc_delta;
+	mem_stall_delta = READ_ONCE(arch_data->mem_stall_delta);
+	amu_cyc_delta = READ_ONCE(arch_data->amu_cyc_delta);
+
+	if (!amu_cyc_delta || amu_cyc_delta <= mem_stall_delta)
+		return raw_cycles_delta;
 
 	//10x scaled mem_stall per cpu cycles percentage
-	mem_stall_pct = mult_frac(mem_stall_delta, mem_stall_delta_mult, amu_cyc_delta);
+	mem_stall_pct = mul_u64_u64_div_u64(mem_stall_delta, READ_ONCE(mem_stall_delta_mult), amu_cyc_delta);
 
 	// maximum stall ratio percentage cutoff, calc_data1 is not allowed to exceed mem_stall_pct_max
 	// ie, minimum of caled_cycles_delta is not allowed to lower than (100% - mem_stall_pct_max) compare to raw_cycles_delta
-	calc_data1 = min(mem_stall_pct, mem_stall_pct_max);
+	calc_data1 = min(mem_stall_pct, READ_ONCE(mem_stall_pct_max));
 
 	//CPU cycles calibration
 	if (likely(amu_cyc_delta > mem_stall_delta)) {
-		caled_cycles_delta = raw_cycles_delta - mult_frac(calc_data1, raw_cycles_delta, 100);
+		caled_cycles_delta = raw_cycles_delta - mul_u64_u64_div_u64(calc_data1, raw_cycles_delta, 100);
 		if (likely(caled_cycles_delta < raw_cycles_delta)) {
 			stage = 1;
 		} else { //return raw_cycles_delta
@@ -143,9 +153,7 @@ void micam_exception_process(struct timer_list *timer)
 	struct micam_dev *micam_dev = &cam_dev;
 
 	//Disable cpu-stall feature
-	write_lock(&micam_dev->f_lock);
-	micam_dev->enable_feature = 0;
-	write_unlock(&micam_dev->f_lock);
+	WRITE_ONCE(micam_dev->enable_feature, 0);
 	pr_err("%s:[MICAM_SCHED] trigger watchdog to exit micam_sched!\n", __func__);
 #endif
 }
@@ -159,7 +167,9 @@ static ssize_t cam_memstall_max_pct_store(struct device *dev,
 	rc = kstrtoint(buf, 10, &val);
 	if (rc)
 		return rc;
-	mem_stall_pct_max = val;
+	if (val < 0 || val > 100)
+		return -EINVAL;
+	WRITE_ONCE(mem_stall_pct_max, val);
 
 	return count;
 }
@@ -181,7 +191,9 @@ static ssize_t cam_memstall_mult_store(struct device *dev,
 	rc = kstrtoint(buf, 10, &val);
 	if (rc)
 		return rc;
-	mem_stall_delta_mult = val;
+	if (val < 0)
+		return -EINVAL;
+	WRITE_ONCE(mem_stall_delta_mult, val);
 
 	return count;
 }
@@ -309,16 +321,12 @@ static long micam_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 	switch (cmd) {
 		case MI_CAM_SCHED_ENABLE:
-			write_lock(&micam_dev->f_lock);
-			micam_dev->enable_feature = 1;
-			write_unlock(&micam_dev->f_lock);
+			WRITE_ONCE(micam_dev->enable_feature, 1);
 			mod_timer(&micam_dev->crm_wdog, jiffies +msecs_to_jiffies(5000));  //5s
 			pr_info("%s : [MICAM_SCHED] Start adjust walt!\n", __func__);
 			break;
 		case MI_CAM_SCHED_DISABLE:
-			write_lock(&micam_dev->f_lock);
-			micam_dev->enable_feature = 0;
-			write_unlock(&micam_dev->f_lock);
+			WRITE_ONCE(micam_dev->enable_feature, 0);
 			del_timer(&micam_dev->crm_wdog);
 			pr_info("%s: [MICAM_SCHED] Stop adjust walt!\n", __func__);
 			break;
@@ -356,7 +364,6 @@ static int __init mi_camera_init(void)
     struct micam_amu_data *amu_data = NULL;
 #endif
 
-	rwlock_init(&micam_dev->f_lock);
 	timer_setup(&micam_dev->crm_wdog, micam_exception_process, 0);
 	rc = register_chrdev(0, MI_CAM_DEV_NAME, &micam_fops);
 	if (rc < 0)
@@ -369,7 +376,7 @@ static int __init mi_camera_init(void)
 		return PTR_ERR(micam_class);
 	}
 
-	micam_dev->enable_feature = 0;
+	WRITE_ONCE(micam_dev->enable_feature, 0);
 	micam_dev->dev = MKDEV(micam_major, 0);
 	device = device_create(micam_class, NULL, micam_dev->dev,
                 NULL, MI_CAM_SCHED);

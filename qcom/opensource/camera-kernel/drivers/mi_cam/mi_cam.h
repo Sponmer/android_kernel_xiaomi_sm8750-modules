@@ -28,11 +28,6 @@
 
 void micam_exception_process(struct timer_list *timer);
 
-#ifdef CONFIG_MI_CAM_WALT
-typedef u64 (*micam_cpu_cycles_calibration_f)(u64 wallclock, int cpu, u64 cycles_delta);
-extern void register_micam_cpu_cycles_calibration_hook(micam_cpu_cycles_calibration_f f);
-extern void unregister_micam_cpu_cycles_calibration_hook(void);
-#endif
 
 static bool cam_cpubg_pressure_enable = false;
 static int cam_cpubg_target_load_thresh = CAM_CPUBG_DEFAULT_TL_THRESH;
@@ -54,7 +49,6 @@ struct micam_dev {
 	struct device *micam_device;
 	struct mutex  micam_lock;
 	unsigned int  enable_feature;
-	rwlock_t f_lock;
 	struct timer_list  crm_wdog;
 };
 #endif
