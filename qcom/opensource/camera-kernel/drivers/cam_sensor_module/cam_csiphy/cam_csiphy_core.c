@@ -1469,37 +1469,38 @@ static void XM_MIPI_KMD_GET_CTRL_FLAG_VAL(int ctl_no, u8 *flag, u8 *val)
 
 	return ;
 }
-static int cam_csiphy_cphy_reconfig_work(uint8_t phy_index, struct data_rate_reg_info_t *
+static int cam_csiphy_cphy_reconfig_work(struct csiphy_device *csiphy_device, struct data_rate_reg_info_t *
 drate_settings)
 {
+	const char *p = NULL;
+	u8 phy_index = 0;
 	u8 phy_flag = 0;
 	u8 phy_val = 0;
+	int ret = 0;
 	int skip_current_setting = 0;
 
-	if (!drate_settings) {
+	if ((!csiphy_device) || (!drate_settings)) {
 		skip_current_setting = 0;
 		return skip_current_setting;
 	}
 	if (drate_settings->this_setting_max_choice != 0) {
+		p = csiphy_device->device_name;
+		p += strlen(csiphy_device->device_name) - 1;
+		ret = kstrtou8(p, 0, &phy_index);
 		XM_MIPI_KMD_GET_CTRL_FLAG_VAL(phy_index, &phy_flag, &phy_val);
-		CAM_INFO(CAM_ISP, "phy_index[%d], flag=[%d], val=[%d], max_choice[%d]",\
-			phy_index, phy_flag, phy_val,drate_settings->this_setting_max_choice);
+		CAM_INFO(CAM_ISP, "phy_index[%d], flag=[%d], val=[%d], max_choice[%d], ret %d",\
+			phy_index, phy_flag, phy_val,drate_settings->this_setting_max_choice, ret);
 
 		if (phy_flag) {
 			if ((xm_mipi_para_index[phy_index] + 1) == drate_settings->this_setting_max_choice) { // the max choice
 				xm_mipi_para_index[phy_index] = 0;
-				XM_MIPI_KMD_SET_CTRL_FLAG_VAL(phy_index, 0);
-				XM_MIPI_KMD_CLEAR_CTRL_FLAG(phy_index);
 				skip_current_setting = 0;// we keep using the 1st choisce, when we tried all backup paras
-				return skip_current_setting;
 			}
 
 			if (xm_mipi_para_index[phy_index] >= drate_settings->this_setting_current_choice) {
-				XM_MIPI_KMD_SET_CTRL_FLAG_VAL(phy_index, 0);
 				skip_current_setting = 1;// continue...
 			} else {
 				XM_MIPI_KMD_SET_CTRL_FLAG_VAL(phy_index, 0);
-				XM_MIPI_KMD_CLEAR_CTRL_FLAG(phy_index);
 				xm_mipi_para_index[phy_index]++;
 				xm_mipi_para_index[phy_index] %= drate_settings->this_setting_max_choice;
 				skip_current_setting = 0;// find the backup ones
@@ -1575,7 +1576,7 @@ static int cam_csiphy_cphy_data_rate_config(struct csiphy_device *csiphy_device,
 		// XIAOMI ADD: FeatureAutoEQ
 		if (cam_csiphy_xm_data.auto_eq_enable == XM_CSIPHY_ENABLE_AUTO_EQ_ENABLE) {
 			CAM_INFO(CAM_CSIPHY, "auto eq enable");
-			if (cam_csiphy_cphy_reconfig_work(csiphy_index, &drate_settings[data_rate_idx]) == 1) {
+			if (cam_csiphy_cphy_reconfig_work(csiphy_device, &drate_settings[data_rate_idx]) == 1) {
 				CAM_INFO(CAM_CSIPHY,
 					"double Skipping table [%d] with BW: %llu, Required data_rate: %llu",
 					data_rate_idx, supported_phy_bw, required_phy_data_rate);
@@ -2124,9 +2125,13 @@ static int __csiphy_cpas_configure_for_main_or_aon(
 		}
 	}
 
-	cam_cpas_reg_read(cpas_handle, CAM_CPAS_REGBASE_CPASTOP,
+	rc = cam_cpas_reg_read(cpas_handle, CAM_CPAS_REGBASE_CPASTOP,
 		aon_sel_params->aon_cam_sel_offset[g_phy_data[phy_idx].aon_cam_id],
 		true, &aon_config);
+	if (rc) {
+		CAM_WARN(CAM_CSIPHY, "CPAS AON sel register read failed");
+		return rc;
+	}
 
 	if (get_access && !g_phy_data[phy_idx].is_configured_for_main) {
 		aon_config &= ~(aon_sel_params->cam_sel_mask |
