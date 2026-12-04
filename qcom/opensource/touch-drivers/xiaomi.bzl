@@ -267,9 +267,9 @@ _XIAOMI_TOUCH_DEVICES = {
 
 def _common_deps(target):
     return [
-        "//vendor/qcom/kernel:all_headers",
-        "//vendor/qcom/kernel:hwid_headers",
-        "//vendor/qcom/sm8750-modules/qcom/opensource/display-drivers:{}_display_drivers".format(target),
+        "//kernel/xiaomi/sm8750:all_headers",
+        "//kernel/xiaomi/sm8750:hwid_headers",
+        "//kernel/xiaomi/sm8750-modules/qcom/opensource/display-drivers:{}_display_drivers".format(target),
     ]
 
 def define_xiaomi_touch(platform, variant, device = "haotian"):
@@ -309,7 +309,7 @@ def define_xiaomi_touch(platform, variant, device = "haotian"):
 
     ddk_module(
         name = "{}_touch_modules".format(target),
-        kernel_build = "//vendor/qcom/kernel:{}".format(target),
+        kernel_build = "//kernel/xiaomi/sm8750:{}".format(target),
         visibility = ["//visibility:public"],
         deps = submodule_deps,
     )

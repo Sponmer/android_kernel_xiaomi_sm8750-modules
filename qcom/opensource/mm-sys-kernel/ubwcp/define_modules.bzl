@@ -15,9 +15,9 @@ def define_modules(target, variant):
             "ubwcp_trace.h",
         ],
         hdrs=["include/uapi/ubwcp_ioctl.h", "include/kernel/ubwcp.h"],
-        deps = ["//vendor/qcom/kernel:all_headers"],
+        deps = ["//kernel/xiaomi/sm8750:all_headers"],
         includes = ["include", "include/kernel"],
-        kernel_build = "//vendor/qcom/kernel:{}".format(tv),
+        kernel_build = "//kernel/xiaomi/sm8750:{}".format(tv),
         visibility = ["//visibility:public"]
     )
 

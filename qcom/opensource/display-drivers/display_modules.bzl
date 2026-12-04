@@ -2,7 +2,7 @@ load(":display_driver_build.bzl", "display_module_entry")
 
 display_driver_modules = display_module_entry([
     ":display_drivers_headers",
-    "//vendor/qcom/kernel:hwid_headers",
+    "//kernel/xiaomi/sm8750:hwid_headers",
 ])
 module_entry = display_driver_modules.register
 
@@ -226,31 +226,31 @@ module_entry(
             },
       },
       deps = [
-         "//vendor/qcom/sm8750-modules/qcom/opensource/mm-drivers:mm_drivers_headers",
+         "//kernel/xiaomi/sm8750-modules/qcom/opensource/mm-drivers:mm_drivers_headers",
       ],
 
       # Configs are handled by config_options = []
       config_deps = {
          "CONFIG_QTI_HW_FENCE" : [
-             "//vendor/qcom/sm8750-modules/qcom/opensource/mm-drivers/hw_fence:%b_msm_hw_fence",
-             "//vendor/qcom/sm8750-modules/qcom/opensource/synx-kernel:%b_modules",
-             "//vendor/qcom/sm8750-modules/qcom/opensource/synx-kernel:synx_headers",
+             "//kernel/xiaomi/sm8750-modules/qcom/opensource/mm-drivers/hw_fence:%b_msm_hw_fence",
+             "//kernel/xiaomi/sm8750-modules/qcom/opensource/synx-kernel:%b_modules",
+             "//kernel/xiaomi/sm8750-modules/qcom/opensource/synx-kernel:synx_headers",
         ],
         "CONFIG_QCOM_SPEC_SYNC" : [
-            "//vendor/qcom/sm8750-modules/qcom/opensource/mm-drivers/sync_fence:%b_sync_fence",
+            "//kernel/xiaomi/sm8750-modules/qcom/opensource/mm-drivers/sync_fence:%b_sync_fence",
         ],
         "CONFIG_MSM_EXT_DISPLAY" : [
-            "//vendor/qcom/sm8750-modules/qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display",
+            "//kernel/xiaomi/sm8750-modules/qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display",
         ],
         "CONFIG_HDCP_QSEECOM" : [
-            "//vendor/qcom/sm8750-modules/qcom/opensource/securemsm-kernel:%b_hdcp_qseecom_dlkm"
+            "//kernel/xiaomi/sm8750-modules/qcom/opensource/securemsm-kernel:%b_hdcp_qseecom_dlkm"
         ],
         "CONFIG_MSM_MMRM" : [
-            "//vendor/qcom/sm8750-modules/qcom/opensource/mmrm-driver:%b_mmrm_driver",
+            "//kernel/xiaomi/sm8750-modules/qcom/opensource/mmrm-driver:%b_mmrm_driver",
         ],
         "CONFIG_SMMU_PROXY" : [
-            "//vendor/qcom/sm8750-modules/qcom/opensource/securemsm-kernel:%b_smmu_proxy_dlkm",
-             "//vendor/qcom/sm8750-modules/qcom/opensource/securemsm-kernel:smmu_proxy_headers",
+            "//kernel/xiaomi/sm8750-modules/qcom/opensource/securemsm-kernel:%b_smmu_proxy_dlkm",
+             "//kernel/xiaomi/sm8750-modules/qcom/opensource/securemsm-kernel:smmu_proxy_headers",
         ],
       },
 )

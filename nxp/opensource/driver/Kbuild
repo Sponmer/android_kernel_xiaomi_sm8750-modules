@@ -1,5 +1,7 @@
 #Makefile for qti nfc drivers
 
+NFC_ROOT ?= $(if $(filter /%,$(src)),$(src),$(srctree)/$(src))
+
 include $(NFC_ROOT)/config/gki_nfc.conf
 
 LINUXINCLUDE    += -I$(NFC_ROOT)/include/uapi/linux/nfc

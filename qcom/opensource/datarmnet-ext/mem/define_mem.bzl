@@ -23,9 +23,9 @@ def define_mem(target, variant):
             "rmnet_mem_pool.c",
             "rmnet_mem_priv.h",
         ],
-        kernel_build = "//vendor/qcom/kernel:{}".format(kernel_build_variant),
+        kernel_build = "//kernel/xiaomi/sm8750:{}".format(kernel_build_variant),
         deps = [
-            "//vendor/qcom/kernel:all_headers",
+            "//kernel/xiaomi/sm8750:all_headers",
         ],
         copts = ["-Wno-misleading-indentation"] + target_copts,
     )

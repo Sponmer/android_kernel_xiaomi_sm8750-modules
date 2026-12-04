@@ -1,6 +1,6 @@
 load(":display_modules.bzl", "display_driver_modules")
 load(":display_driver_build.bzl", "define_target_variant_modules")
-load("//vendor/qcom/kernel:target_variants.bzl", "get_all_la_variants")
+load("//kernel/xiaomi/sm8750:target_variants.bzl", "get_all_la_variants")
 
 def define_warsaw():
     for (t, v) in get_all_la_variants():
@@ -40,6 +40,6 @@ def define_warsaw():
                 config_options = config_options,
                 override_hdrs = [
                     ":display_drivers_headers",
-                    "//vendor/qcom/kernel:hwid_headers",
+                    "//kernel/xiaomi/sm8750:hwid_headers",
                                     ],
             )
