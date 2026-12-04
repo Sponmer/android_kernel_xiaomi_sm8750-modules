@@ -25,6 +25,12 @@
 #include "cam_ife_hw_mgr.h"
 #include "cam_subdev.h"
 #include "cam_mem_mgr_api.h"
+#include "cam_dump_util.h" //xiaomi add
+
+/*xiaomi added detect framerate begin*/
+static uint frame_interval_para;
+module_param(frame_interval_para, uint, 0644);
+/*xiaomi added detect framerate end*/
 
 static const char isp_dev_name[] = "cam-isp";
 
@@ -58,10 +64,18 @@ static int __cam_isp_ctx_check_deferred_buf_done(
 	struct cam_isp_hw_done_event_data *done,
 	uint32_t bubble_state);
 
+/* xiaomi add IMMUNE_SYSTEM */
+static int __cam_isp_notify_immunesystem_event(
+	uint32_t error_type, uint32_t error_code,
+	uint64_t error_request_id, struct cam_context *ctx);
+/* xiaomi add IMMUNE_SYSTEM */
+
 static int __cam_isp_ctx_print_event_record(struct cam_isp_context *ctx_isp);
 
 static int __cam_isp_ctx_flush_req(struct cam_context *ctx,
 	struct list_head *req_list, struct cam_req_mgr_flush_request *flush_req);
+static void __cam_isp_ctx_dump_frame_timing_record(
+	struct cam_isp_context *ctx_isp);
 
 static const char *__cam_isp_evt_val_to_type(
 	uint32_t evt_id)
@@ -157,7 +171,9 @@ static int __cam_isp_ctx_handle_sof_freeze_evt(
 	struct cam_isp_hw_cmd_args   isp_hw_cmd_args;
 
 	ctx_isp = (struct cam_isp_context *)ctx->ctx_priv;
+	__cam_isp_ctx_dump_frame_timing_record(ctx_isp);
 	__cam_isp_ctx_print_event_record(ctx_isp);
+	__cam_isp_ctx_dump_state_monitor_array(ctx_isp);
 	hw_cmd_args.ctxt_to_hw_map = ctx->ctxt_to_hw_map;
 	hw_cmd_args.cmd_type = CAM_HW_MGR_CMD_INTERNAL;
 	isp_hw_cmd_args.cmd_type = CAM_ISP_HW_MGR_CMD_SOF_DEBUG;
@@ -448,7 +464,7 @@ static int __cam_isp_ctx_minidump_cb(void *priv, void *args)
 	md->apply_in_progress = atomic_read(&ctx_isp->apply_in_progress);
 	md->process_bubble = atomic_read(&ctx_isp->process_bubble);
 	md->rxd_epoch = atomic_read(&ctx_isp->rxd_epoch);
-
+	md->last_sent_sof_timestamp = ctx_isp->last_sent_sof_timestamp;
 	for (i = 0; i < CAM_ISP_CTX_EVENT_MAX; i++) {
 		memcpy(md->event_record[i], ctx_isp->dbg_monitors.event_record[i],
 			sizeof(struct cam_isp_context_event_record) *
@@ -1598,7 +1614,7 @@ static int __cam_isp_ctx_recover_sof_timestamp(struct cam_context *ctx, uint64_t
 			ctx->ctx_id, ctx->link_hdl, a, b, c, request_id);
 	} else {
 		/* Hardware is at frame A (which we supposedly missed) */
-		CAM_ERR_RATE_LIMIT(CAM_ISP,
+		CAM_WARN_RATE_LIMIT(CAM_ISP,
 			"ctx:%u link: 0x%x erroneous call to SOF recovery(last:0x%llx, prev:0x%llx, curr:0x%llx) req: %llu",
 			ctx->ctx_id, ctx->link_hdl, a, prev_ts, curr_ts, request_id);
 		return 0;
@@ -1738,6 +1754,22 @@ static void __cam_isp_ctx_send_sof_timestamp(
 
 	ctx_isp->reported_frame_id = ctx_isp->frame_id;
 	shutter_event.status = sof_event_status;
+	if ((request_id == 0) &&
+		(ctx_isp->last_sent_sof_timestamp >= ctx_isp->sof_timestamp_val)) {
+		CAM_WARN(CAM_ISP,
+			"SOF timestamp recovery fail, current timestamp:0x%llx, last timestamp:0x%llx, ctx:%u, link:0x%x",
+			ctx_isp->sof_timestamp_val, ctx_isp->last_sent_sof_timestamp,
+			ctx->ctx_id, ctx->link_hdl);
+		return;
+	}
+	ctx_isp->last_sent_sof_timestamp = ctx_isp->sof_timestamp_val;
+	/*xiaomi added detect framerate begin*/
+	if (frame_interval_para > 1) {
+		cam_isp_detect_framerate(ctx_isp, frame_interval_para);
+	} else if (frame_interval_para == 1) {
+		CAM_DBG(MI_PERF, "ERROR, the frame interval num must greater than 1");
+	}
+	/*xiaomi added detect framerate end*/
 
 	if (ctx_isp->last_sof_timestamp >= ctx_isp->sof_timestamp_val) {
 		CAM_ERR(CAM_ISP,
@@ -3529,6 +3561,8 @@ static int __cam_isp_ctx_reg_upd_in_applied_state(
 	 * This function only called directly from applied and bubble applied
 	 * state so change substate here.
 	 */
+
+	ctx_isp->eof_in_applied = false; //add by xiaomi
 	ctx_isp->substate_activated = CAM_ISP_CTX_ACTIVATED_EPOCH;
 	CAM_DBG(CAM_ISP, "next Substate[%s], ctx %u, link: 0x%x",
 		__cam_isp_ctx_substate_val_to_type(
@@ -3674,6 +3708,9 @@ notify_only:
 		if (request_id != 0)
 			ctx_isp->reported_req_id = request_id;
 
+		//xiaomi add
+		cam_debug_record_key_message(CAM_ISP,(void*)ctx,NULL,-1,-1,EVENT_ISP_EPOCH);
+		//end
 		if (request_id == 0)
 			__cam_isp_ctx_send_sof_timestamp(ctx_isp, request_id,
 				CAM_REQ_MGR_SOF_EVENT_SUCCESS);
@@ -3699,6 +3736,14 @@ static int __cam_isp_ctx_notify_eof_in_activated_state(
 	if (rc)
 		CAM_ERR(CAM_ISP, "ctx:%u link: 0x%x Failed to get timestamp from HW",
 			ctx->ctx_id, ctx->link_hdl);
+	/* add by xiaomi to avoid frame_drop */
+	if (ctx_isp->substate_activated == CAM_ISP_CTX_ACTIVATED_APPLIED) {
+		ctx_isp->eof_in_applied = true;
+	}
+	/* end xiaomi*/
+	//xiaomi add
+	cam_debug_record_key_message(CAM_ISP,(void*)ctx,NULL,-1,-1,EVENT_ISP_EOF);
+	//end
 	__cam_isp_ctx_update_state_monitor_array(ctx_isp,
 		CAM_ISP_STATE_CHANGE_TRIGGER_CDM_DONE, last_cdm_done_req);
 
@@ -3756,6 +3801,9 @@ static int __cam_isp_ctx_sof_in_activated_state(
 
 	__cam_isp_ctx_update_sof_ts_util(sof_event_data, ctx_isp);
 
+	//xiaomi add
+	cam_debug_record_key_message(CAM_ISP,(void*)ctx,NULL,request_id,-1,EVENT_ISP_SOF);
+	//end
 	__cam_isp_ctx_update_state_monitor_array(ctx_isp,
 		CAM_ISP_STATE_CHANGE_TRIGGER_SOF, request_id);
 
@@ -3836,7 +3884,9 @@ static int __cam_isp_ctx_epoch_in_applied(struct cam_isp_context *ctx_isp,
 	}
 
 	if (ctx_isp->bubble_recover_dis && !ctx_isp->sfe_en) {
-		if (atomic_read(&ctx_isp->unserved_rup)) {
+		//adjust by xiaomi add (&& ctx_isp->eof_in_applied) to avoid frame drop
+		if (atomic_read(&ctx_isp->unserved_rup) && ctx_isp->eof_in_applied) {
+		//end xiaomi
 			CAM_INFO(CAM_ISP, "Processed a unserved rup, ctx:%u link: 0x%x",
 				ctx->ctx_id, ctx->link_hdl);
 			__cam_isp_ctx_reg_upd_in_applied_state(ctx_isp, NULL);
@@ -3855,7 +3905,9 @@ static int __cam_isp_ctx_epoch_in_applied(struct cam_isp_context *ctx_isp,
 			CAM_INFO(CAM_ISP, "Bubble Recovery Disabled");
 			__cam_isp_ctx_send_sof_timestamp(ctx_isp, 0,
 				CAM_REQ_MGR_SOF_EVENT_SUCCESS);
+			ctx_isp->last_sof_timestamp = ctx_isp->sof_timestamp_val;
 		}
+
 		return 0;
 	}
 
@@ -4057,6 +4109,9 @@ static int __cam_isp_ctx_sof_in_epoch(struct cam_isp_context *ctx_isp,
 			__cam_isp_ctx_substate_val_to_type(
 			ctx_isp->substate_activated));
 
+	//xiaomi add
+	cam_debug_record_key_message(CAM_ISP,(void*)ctx,NULL,req->request_id,-1,EVENT_ISP_SOF);
+	//end
 	CAM_DBG(CAM_ISP, "SOF in epoch ctx:%u link: 0x%x frame_id:%lld next substate:%s",
 		ctx->ctx_id, ctx->link_hdl, ctx_isp->frame_id,
 		__cam_isp_ctx_substate_val_to_type(
@@ -4133,6 +4188,15 @@ static int __cam_isp_ctx_epoch_in_bubble_applied(
 		ctx->ctx_id, ctx->link_hdl, req_isp->bubble_report, req->request_id);
 	req_isp->reapply_type = CAM_CONFIG_REAPPLY_IO;
 	req_isp->cdm_reset_before_apply = false;
+
+
+	/* xiaomi add IMMUNE_SYSTEM */
+	__cam_isp_notify_immunesystem_event(
+		V4L_EVENT_IMMUNE_SYSTEM_ISP,
+		V4L_EVENT_IMMUNE_SYSTEM_BUBBLE,
+		req->request_id,
+		ctx);
+	/* xiaomi add IMMUNE_SYSTEM */
 
 	if (req_isp->bubble_report) {
 		__cam_isp_ctx_notify_error_util(CAM_TRIGGER_POINT_SOF, CRM_KMD_ERR_BUBBLE,
@@ -4904,7 +4968,11 @@ static int __cam_isp_ctx_fs2_reg_upd_in_sof(struct cam_isp_context *ctx_isp,
 		else
 			CAM_ERR(CAM_ISP,
 				"receive rup in unexpected state, ctx_idx: %u, link: 0x%x",
-				 ctx->ctx_id, ctx->link_hdl);
+				ctx->ctx_id, ctx->link_hdl);
+	} else {
+		atomic_set(&ctx_isp->unserved_rup, 1);
+		CAM_WARN(CAM_ISP, "Received a unserved rup ctx:%u link: 0x%x",
+			ctx->ctx_id, ctx->link_hdl);
 	}
 	if (req != NULL) {
 		__cam_isp_ctx_update_state_monitor_array(ctx_isp,
@@ -6150,7 +6218,9 @@ static int __cam_isp_ctx_dump_in_top_state(
 		}
 	}
 	ctx_isp = (struct cam_isp_context *)ctx->ctx_priv;
+	__cam_isp_ctx_dump_frame_timing_record(ctx_isp);
 	__cam_isp_ctx_print_event_record(ctx_isp);
+	__cam_isp_ctx_dump_state_monitor_array(ctx_isp);
 	spin_unlock_bh(&ctx->lock);
 	cam_mem_put_cpu_buf(dump_info->buf_handle);
 	return 0;
@@ -6184,7 +6254,9 @@ hw_dump:
 	diff = ktime_us_delta(
 		req_isp->event_timestamp[CAM_ISP_CTX_EVENT_APPLY],
 		cur_time);
+	__cam_isp_ctx_dump_frame_timing_record(ctx_isp);
 	__cam_isp_ctx_print_event_record(ctx_isp);
+	__cam_isp_ctx_dump_state_monitor_array(ctx_isp);
 	if (diff < CAM_ISP_CTX_RESPONSE_TIME_THRESHOLD) {
 		CAM_INFO(CAM_ISP, "req %lld found no error, ctx_idx: %u, link: 0x%x",
 			req->request_id, ctx->ctx_id, ctx->link_hdl);
@@ -7495,7 +7567,7 @@ static int __cam_isp_ctx_release_hw_in_top_state(struct cam_context *ctx,
 	CAM_MEM_FREE(ctx_isp->sfe_bus_comp_grp);
 	ctx_isp->vfe_bus_comp_grp = NULL;
 	ctx_isp->sfe_bus_comp_grp = NULL;
-
+	ctx_isp->last_sent_sof_timestamp = 0;
 	atomic64_set(&ctx_isp->dbg_monitors.state_monitor_head, -1);
 	atomic64_set(&ctx_isp->dbg_monitors.frame_monitor_head, -1);
 
@@ -7737,6 +7809,12 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 		goto free_req_and_buf_tracker_list;
 	}
 
+	/*xiaomi added detect framerate begin*/
+	if (frame_interval_para > 1) {
+		cam_isp_get_frame_batchsize(ctx, packet);
+	}
+	/*xiaomi added detect framerate end*/
+
 	req_isp->num_cfg = cfg.num_hw_update_entries;
 	req_isp->num_fence_map_out = cfg.num_out_map_entries;
 	req_isp->num_fence_map_in = cfg.num_in_map_entries;
@@ -7855,6 +7933,9 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 						req->request_id, ctx->link_hdl, ctx->ctx_id);
 			} else {
 				__cam_isp_ctx_enqueue_request_in_order(ctx, req, true);
+				//xiaomi add
+				cam_debug_record_key_message(CAM_ISP,(void *)ctx,(void *)&add_req,-1,-1,EVENT_ADD_REQ);
+				//end
 			}
 		} else {
 			CAM_ERR(CAM_ISP, "Unable to add request: req id=%llu,ctx: %u,link: 0x%x",
@@ -9853,6 +9934,9 @@ static int __cam_isp_ctx_apply_req(struct cam_context *ctx,
 		(struct cam_isp_context *) ctx->ctx_priv;
 
 	trace_cam_apply_req("ISP", ctx->ctx_id, apply->request_id, apply->link_hdl);
+	//xiaomi add
+	cam_debug_record_key_message(CAM_ISP,(void *)ctx,(void *)apply,apply->request_id,-1,EVENT_APPLY_REQ);
+	//end
 	CAM_DBG(CAM_ISP, "Enter: apply req in Substate[%s] request_id:%lld, ctx: %u link: 0x%x",
 		__cam_isp_ctx_substate_val_to_type(
 		ctx_isp->substate_activated), apply->request_id, ctx->ctx_id, ctx->link_hdl);
@@ -10484,6 +10568,9 @@ int cam_isp_context_init(struct cam_isp_context *ctx,
 	ctx->custom_enabled = false;
 	ctx->use_frame_header_ts = false;
 	ctx->use_default_apply = false;
+	/* start by xiaomi*/
+	ctx->eof_in_applied = false;
+	/* end by xiaomi*/
 	ctx->active_req_cnt = 0;
 	ctx->reported_req_id = 0;
 	ctx->bubble_frame_cnt = 0;
@@ -10583,3 +10670,102 @@ int cam_isp_context_deinit(struct cam_isp_context *ctx)
 
 	return 0;
 }
+
+/*xiaomi added detect framerate begin*/
+void cam_isp_detect_framerate(struct cam_isp_context *ctx, uint interval)
+{
+	uint32_t timespan;
+	uint64_t frame_rate;
+
+	if ((ctx->base->exlink != ctx->base->link_hdl) || (ctx->frame_id == 1)) {
+		ctx->base->exlink = ctx->base->link_hdl;
+		ctx->base->dbg_timestamp = ctx->sof_timestamp_val;
+		ctx->base->dbg_frame = ctx->frame_id;
+	} else {
+		switch (ctx->frame_id % interval) {
+		case 0: {
+			timespan = (ctx->sof_timestamp_val - ctx->base->dbg_timestamp) / 1000000;
+			frame_rate = ctx->base->batchsize * (1000000 * (ctx->frame_id - ctx->base->dbg_frame)) / timespan;
+			CAM_DBG(MI_PERF,
+					"link hdl 0x%x frame number %d, Time Span(ms): %d Frame Rate(fps): %d.%03d ctx %d",
+					ctx->base->link_hdl, ctx->frame_id, timespan, frame_rate / 1000, frame_rate % 1000, ctx->base->ctx_id);
+			break;
+		}
+		case 1: {
+			ctx->base->dbg_timestamp = ctx->sof_timestamp_val;
+			ctx->base->dbg_frame = ctx->frame_id;
+			break;
+		}
+		default:
+			break;
+		}
+	}
+}
+
+void cam_isp_get_frame_batchsize(struct cam_context *ctx, struct cam_packet *cpkt)
+{
+	int rc = 0;
+	int i;
+	struct cam_cmd_buf_desc *cmd_desc = NULL;
+	struct cam_isp_resource_hfr_config *hfr_config;
+	uintptr_t cpu_addr = 0;
+	size_t buf_size;
+	uint32_t *blob_ptr;
+	uint32_t blob_type, blob_size, blob_block_size, len_read;
+
+	cmd_desc = (struct cam_cmd_buf_desc *)((uint8_t *)cpkt->payload + cpkt->cmd_buf_offset);
+
+	for (i = 0; i < cpkt->num_cmd_buf; i++) {
+		if (cmd_desc[i].meta_data == CAM_ISP_PACKET_META_GENERIC_BLOB_COMMON) {
+			rc = cam_mem_get_cpu_buf(cmd_desc[i].mem_handle, &cpu_addr, &buf_size);
+			blob_ptr = (uint32_t *)(((uint8_t *)cpu_addr) + cmd_desc[i].offset);
+			len_read = 0;
+
+			while (len_read < cmd_desc[i].length) {
+				blob_type = ((*blob_ptr) & CAM_GENERIC_BLOB_CMDBUFFER_TYPE_MASK) >> CAM_GENERIC_BLOB_CMDBUFFER_TYPE_SHIFT;
+				blob_size = ((*blob_ptr) & CAM_GENERIC_BLOB_CMDBUFFER_SIZE_MASK) >> CAM_GENERIC_BLOB_CMDBUFFER_SIZE_SHIFT;
+				blob_block_size = sizeof(uint32_t) + (((blob_size + sizeof(uint32_t) - 1) / sizeof(uint32_t)) * sizeof(uint32_t));
+				len_read += blob_block_size;
+				if (blob_type == CAM_ISP_GENERIC_BLOB_TYPE_HFR_CONFIG) {
+					hfr_config = (struct cam_isp_resource_hfr_config *)(uint8_t *)(blob_ptr + 1);
+					ctx->batchsize = hfr_config->port_hfr_config[0].subsample_period + 1;
+					break;
+				}
+				blob_ptr += (blob_block_size / sizeof(uint32_t));
+			}
+		}
+	}
+}
+/*xiaomi added detect framerate end*/
+
+/* xiaomi add IMMUNE_SYSTEM */
+static int __cam_isp_notify_immunesystem_event(
+	uint32_t error_type, uint32_t error_code,
+	uint64_t error_request_id, struct cam_context *ctx)
+{
+	int                         rc = 0;
+	struct cam_req_mgr_message  req_msg;
+
+	req_msg.session_hdl = ctx->session_hdl;
+	req_msg.u.err_msg.device_hdl = ctx->dev_hdl;
+	req_msg.u.err_msg.error_type = error_type;
+	req_msg.u.err_msg.link_hdl = ctx->link_hdl;
+	req_msg.u.err_msg.request_id = error_request_id;
+	req_msg.u.err_msg.resource_size = 0x0;
+	req_msg.u.err_msg.error_code = error_code;
+
+	CAM_INFO(CAM_ISP,
+		"[IMMUNESYS] MQS event [type: %u code: %u] for req: %llu in ctx: %u on link: 0x%x notified",
+		error_type, error_code, error_request_id, ctx->ctx_id, ctx->link_hdl);
+
+	rc = cam_req_mgr_notify_message(&req_msg,
+			V4L_EVENT_IMMUNE_SYSTEM_ISP,
+			V4L_EVENT_IMMUNE_SYSTEM_EVENT);
+	if (rc)
+		CAM_ERR(CAM_ISP,
+			"[IMMUNESYS] Notifying MQS event error [type: %u code: %u] failed for req id:%llu in ctx %u on link: 0x%x",
+			error_request_id, ctx->ctx_id);
+
+	return rc;
+}
+/* xiaomi add IMMUNE_SYSTEM */

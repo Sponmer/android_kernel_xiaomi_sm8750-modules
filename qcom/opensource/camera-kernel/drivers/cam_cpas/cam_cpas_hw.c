@@ -1281,7 +1281,7 @@ static inline void cam_cpas_util_validate_rt_camnoc_clk_rate(struct cam_cpas *cp
 
 	if ((rt_hlos_clk_rate + total_hw_client_rate) >
 		(soc_info->clk_rate[soc_info->highest_clk_level][soc_info->src_clk_idx]))
-		CAM_WARN(CAM_CPAS,
+		CAM_DBG(CAM_CPAS,
 			"Requested clk rate[SW HW Total]: [%lld %lld %lld] exceeds max supported value: %d",
 			rt_hlos_clk_rate, total_hw_client_rate, (rt_hlos_clk_rate +
 			total_hw_client_rate),
@@ -1298,6 +1298,7 @@ static int cam_cpas_util_set_camnoc_axi_drv_clk_rate(struct cam_hw_soc_info *soc
 	int64_t drv_high_clk_rate = 0, drv_low_clk_rate = 0;
 	struct cam_soc_util_clk_rates rt_clk_rates = {0};
 	int i, rc = 0;
+	int32_t clk_lvl = 0;
 
 	if (!soc_private->enable_cam_clk_drv) {
 		CAM_ERR(CAM_CPAS, "Clk DRV not enabled, can't set clk rates through cesta APIs");
@@ -1376,6 +1377,16 @@ static int cam_cpas_util_set_camnoc_axi_drv_clk_rate(struct cam_hw_soc_info *soc
 		cam_cpas_util_validate_rt_camnoc_clk_rate(cpas_core, soc_info, rt_clk_rates,
 				hw_client_idx);
 
+		rc = cam_soc_util_get_clk_level(soc_info, drv_high_clk_rate,
+			soc_info->src_clk_idx, &clk_lvl);
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "failed to get clk lvl: %d, src clk idx: %d, drv clk rate %lld",
+				rc, soc_info->src_clk_idx, drv_high_clk_rate);
+			return rc;
+		}
+
+		cpas_core->drv_axi_bw_calc_lvl = clk_lvl;
+
 		rc = cam_soc_util_set_src_clk_rate(soc_info, hw_client_idx,
 			drv_high_clk_rate, drv_low_clk_rate);
 		if (rc) {
@@ -1412,16 +1423,20 @@ static int cam_cpas_util_set_camnoc_axi_drv_clk_rate(struct cam_hw_soc_info *soc
 static int cam_cpas_util_set_max_camnoc_axi_clk_rate(struct cam_cpas *cpas_core,
 	struct cam_hw_soc_info *soc_info)
 {
-	int rc, highest_level = 0;
+	int rc;
+	enum cam_vote_level highest_level;
 	int64_t applied_rate = 0;
 	const struct camera_debug_settings *cam_debug = NULL;
 	struct cam_cpas_private_soc *soc_private =
 		(struct cam_cpas_private_soc *) soc_info->soc_private;
 
-	CAM_DBG(CAM_CPAS, "Finding max of hlos axi floor lvl: %d and hlos axi lvl: %d",
-		cpas_core->hlos_axi_floor_lvl, cpas_core->hlos_axi_bw_calc_lvl);
+	CAM_DBG(CAM_CPAS,
+		"Finding max of hlos axi floor lvl: %d, hlos axi lvl: %d, drv axi lvl: %d",
+		cpas_core->hlos_axi_floor_lvl, cpas_core->hlos_axi_bw_calc_lvl,
+		cpas_core->drv_axi_bw_calc_lvl);
 
 	highest_level = max(cpas_core->hlos_axi_floor_lvl, cpas_core->hlos_axi_bw_calc_lvl);
+	highest_level = max(highest_level, cpas_core->drv_axi_bw_calc_lvl);
 	rc = cam_soc_util_get_valid_clk_rate(soc_info, highest_level, &applied_rate);
 	if (rc) {
 		CAM_ERR(CAM_CPAS,

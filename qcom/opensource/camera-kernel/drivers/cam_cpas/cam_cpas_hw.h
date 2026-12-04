@@ -452,6 +452,7 @@ struct cam_cpas_monitor {
  * @force_core_secure: Whether to force ife and cdm core to secure access mode
  * @hlos_axi_floor_lvl: Determined hlos axi floor level across all clients
  * @hlos_axi_clk_lvl: Determined/applied hlos axi clk level
+ * @drv_axi_bw_calc_lvl: Determined/applied drv axi clk level
  */
 struct cam_cpas {
 	struct cam_cpas_hw_caps hw_caps;
@@ -493,6 +494,7 @@ struct cam_cpas {
 	bool force_core_secure;
 	enum cam_vote_level hlos_axi_floor_lvl;
 	enum cam_vote_level hlos_axi_bw_calc_lvl;
+	enum cam_vote_level drv_axi_bw_calc_lvl;
 };
 
 int cam_camsstop_get_internal_ops(struct cam_cpas_internal_ops *internal_ops);

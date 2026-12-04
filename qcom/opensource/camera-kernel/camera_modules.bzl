@@ -82,6 +82,7 @@ def _define_module(target, variant):
             "drivers/cam_utils/cam_soc_icc.c",
             "drivers/cam_vmrm/cam_vmrm_interface.c",
             "drivers/camera_main.c",
+            "drivers/cam_utils/cam_dump_util.c",
         ],
         conditional_srcs = {
             "CONFIG_TARGET_SYNX_ENABLE": {
@@ -208,6 +209,9 @@ def _define_module(target, variant):
                     "drivers/cam_sensor_module/cam_sensor_io/cam_sensor_qup_i3c.c",
                     "drivers/cam_sensor_module/cam_sensor_io/cam_sensor_spi.c",
                     "drivers/cam_sensor_module/cam_sensor_utils/cam_sensor_util.c",
+                    "drivers/cam_sensor_module/cam_ois/sem1217s.c",
+                    "drivers/cam_sensor_module/cam_sensor_utils/cam_parklens_thread.c",
+                    "drivers/cam_sensor_module/cam_cci/cam_cci_debug_util.c",
                     "drivers/cam_sensor_module/cam_res_mgr/cam_res_mgr.c",
                     "drivers/cam_sensor_module/cam_flash/cam_flash_dev.c",
                     "drivers/cam_sensor_module/cam_flash/cam_flash_core.c",
@@ -253,7 +257,9 @@ def _define_module(target, variant):
 
     copy_to_dist_dir(
         name = "{}_camera_dist".format(tv),
-        data = [":{}_camera".format(tv)],
+        data = [
+            ":{}_camera".format(tv),
+        ],
         dist_dir = "out/target/product/{}/dlkm/lib/modules/".format(target),
         flat = True,
         wipe_dist_dir = False,

@@ -430,6 +430,7 @@ struct cam_isp_fcg_prediction_tracker {
  * @sfe_en:                    Indicates if SFE is being used
  * @init_pending_req_cnt:      Count of the init pending reqs received before stream on
  * @max_delay:                 The max pipeline delay
+ * @last_sent_sof_timestamp:   SOF timestamp of the last sent SOF timestamp frame
  *
  */
 struct cam_isp_context {
@@ -502,6 +503,10 @@ struct cam_isp_context {
 	bool                                  standby_en;
 	uint32_t                              init_pending_req_cnt;
 	enum cam_pipeline_delay               max_delay;
+	/*start by xiaomi*/
+	bool                                  eof_in_applied;
+	/*end by xiaomi*/
+	uint64_t                              last_sent_sof_timestamp;
 };
 
 /**
@@ -595,6 +600,7 @@ struct cam_isp_ctx_req_mini_dump {
  * @use_frame_header_ts:       Use frame header for qtimer ts
  * @support_consumed_addr:     Indicate whether HW has last consumed addr reg
  * @use_default_apply:         Use default settings in case of frame skip
+ * @last_sent_sof_timestamp:   SOF timestamp of the last sent SOF timestamp frame
  *
  */
 struct cam_isp_ctx_mini_dump_info {
@@ -634,6 +640,7 @@ struct cam_isp_ctx_mini_dump_info {
 	bool                                   use_frame_header_ts;
 	bool                                   support_consumed_addr;
 	bool                                   use_default_apply;
+	uint64_t                               last_sent_sof_timestamp;
 };
 
 /**
@@ -666,5 +673,29 @@ int cam_isp_context_init(struct cam_isp_context *ctx,
  *
  */
 int cam_isp_context_deinit(struct cam_isp_context *ctx);
+
+/*xiaomi added detect framerate begin*/
+/**
+ * cam_isp_detect_framerate()
+ *
+ * @brief                function to detect framerate - xiaomi added
+ *
+ * @ctx:                 ISP context
+ * @interval:            frame interval num to calculate framerate
+ *
+ */
+void cam_isp_detect_framerate(struct cam_isp_context *ctx,
+	uint interval);
+
+/**
+ * @brief                 function to get frame batchsize of HFR - xiaomi add
+ *
+ * @ctx:                  ISP context obj to be detected
+ * @cpkt:                 camera packet
+ *
+ */
+void cam_isp_get_frame_batchsize(struct cam_context *ctx,
+	struct cam_packet *cpkt);
+/*xiaomi added detect framerate end*/
 
 #endif  /* __CAM_ISP_CONTEXT_H__ */

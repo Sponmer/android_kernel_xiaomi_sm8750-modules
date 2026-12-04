@@ -2741,6 +2741,7 @@ static int cam_icp_mgr_handle_frame_process(
 				ctx_data->ctx_id_string);
 		}
 	}
+	goto end;
 
 end:
 	CAM_MEM_FREE(ctx_info);
@@ -3249,6 +3250,7 @@ static int cam_icp_mgr_trigger_recovery(struct cam_icp_hw_mgr *hw_mgr)
 		return rc;
 	}
 
+	reinit_completion(&hw_mgr->recovery_complete);
 	atomic_set(&hw_mgr->recovery, 1);
 	cam_icp_mgr_dev_get_gdsc_control(hw_mgr);
 
@@ -3296,8 +3298,10 @@ static int cam_icp_mgr_trigger_recovery(struct cam_icp_hw_mgr *hw_mgr)
 	}
 
 	mutex_unlock(&hw_mgr->hw_mgr_mutex);
+	complete_all(&hw_mgr->recovery_complete);
 	return rc;
 }
+
 
 static int cam_icp_mgr_process_fatal_error(
 	struct cam_icp_hw_mgr *hw_mgr, uint32_t *msg_ptr)
@@ -3396,7 +3400,7 @@ static void cam_icp_mgr_process_dbg_buf(struct cam_icp_hw_mgr *hw_mgr)
 				trace_cam_icp_fw_dbg(msg_data, timestamp/2,
 					hw_mgr->hw_mgr_name);
 				if (!hw_mgr->icp_dbg_lvl)
-					CAM_INFO(CAM_ICP, "[%s]: FW_DBG:%s",
+					CAM_INFO_RATE_LIMIT(CAM_ICP, "[%s]: FW_DBG:%s",
 						hw_mgr->hw_mgr_name, msg_data);
 			}
 
@@ -4918,7 +4922,11 @@ static int cam_icp_mgr_destroy_handle(
 	struct cam_icp_hw_ctx_data *ctx_data)
 {
 	int rc = 0, opcode, pkt_type;
+#ifdef __XIAOMI_CAMERA__
+	int timeout = 3000;
+#else
 	int timeout = 1000;
+#endif
 	unsigned long rem_jiffies;
 	size_t packet_size;
 	struct hfi_cmd_dev_async *destroy_cmd;
@@ -8038,6 +8046,7 @@ static int cam_icp_mgr_release_hw(void *hw_mgr_priv, void *release_hw_args)
 	struct cam_icp_hw_mgr *hw_mgr = hw_mgr_priv;
 	struct cam_icp_hw_ctx_data *ctx_data = NULL;
 	struct cam_icp_mgr_hw_args hw_args = {0};
+	unsigned long rem_jiffies = 0;
 
 	if (!release_hw || !hw_mgr) {
 		CAM_ERR(CAM_ICP, "Invalid args: %pK %pK", release_hw, hw_mgr);
@@ -8056,6 +8065,20 @@ static int cam_icp_mgr_release_hw(void *hw_mgr_priv, void *release_hw_args)
 
 	CAM_DBG(CAM_ICP, "%s: Enter recovery set %d",
 		ctx_data->ctx_id_string, atomic_read(&hw_mgr->recovery));
+
+	if (atomic_read(&hw_mgr->recovery)) {
+		rem_jiffies = cam_common_wait_for_completion_timeout(
+			&hw_mgr->recovery_complete,
+			msecs_to_jiffies(CAM_ICP_RECOVERY_TIMEOUT_MS));
+		if (rem_jiffies == 0)
+			CAM_ERR(CAM_ICP,
+				"recovery completion timeout for ctx:%s",
+				ctx_data->ctx_id_string);
+		else
+			CAM_DBG(CAM_ICP,
+				"recovery completion success for ctx:%s",
+				ctx_data->ctx_id_string);
+	}
 
 	mutex_lock(&hw_mgr->ctx_mutex[ctx_data->ctx_id]);
 	if (ctx_data->state != CAM_ICP_CTX_STATE_ACQUIRED) {
@@ -9964,6 +9987,7 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	hw_mgr->mini_dump_cb = mini_dump_cb;
 	hw_mgr_intf->synx_trigger = cam_icp_mgr_service_synx_test_cmds;
 	hw_mgr->hfi_init_done = false;
+	init_completion(&hw_mgr->recovery_complete);
 
 #ifdef CONFIG_SPECTRA_VMRM
 	icp_driver_node.driver_id = hw_mgr->hw_mgr_id + CAM_DRIVER_ID_ICP;

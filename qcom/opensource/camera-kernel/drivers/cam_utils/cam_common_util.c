@@ -39,7 +39,7 @@ int cam_common_util_get_string_index(const char **strings,
 
 	for (i = 0; i < num_strings; i++) {
 		if (strnstr(strings[i], matching_string, strlen(strings[i]))) {
-			CAM_DBG(CAM_UTIL, "matched %s : %d\n",
+			CAM_DBG(CAM_OIS, "matched %s : %d\n",
 				matching_string, i);
 			*index = i;
 			return 0;
