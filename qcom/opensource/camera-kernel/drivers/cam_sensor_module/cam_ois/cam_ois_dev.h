@@ -29,7 +29,7 @@
 
 #define OIS_DRIVER_I2C "cam-i2c-ois"
 #define OIS_DRIVER_I3C "i3c_camera_ois"
-#define MAX_FW_COUNT   4 //xiaomi add
+#define MAX_FW_COUNT   5 //xiaomi add
 
 enum cam_ois_state {
 	CAM_OIS_INIT,

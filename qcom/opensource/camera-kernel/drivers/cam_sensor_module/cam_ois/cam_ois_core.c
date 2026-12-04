@@ -545,6 +545,12 @@ static int cam_ois_decode_slave_info(const void *cmd_buf, size_t len,
 	info->opcode.is_littleendian_op = legacy.is_littleendian_op;
 	info->opcode.fw_addr = legacy.fw_addr;
 	info->opcode.fw_mem_store = legacy.fw_mem_store;
+	/*
+	 * Piano's HAL includes noUpdateForOisWithFlash without afcoeff
+	 * (legacy_size + 1, same 4-byte aligned size as legacy_size).
+	 */
+	if (len >= legacy_size + 1 && data[legacy_size] <= 1)
+		info->opcode.noUpdateForOisWithFlash = data[legacy_size];
 
 	return 0;
 }
