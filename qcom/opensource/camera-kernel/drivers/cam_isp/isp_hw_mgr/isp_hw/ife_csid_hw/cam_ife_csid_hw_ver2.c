@@ -2358,7 +2358,7 @@ static int cam_ife_csid_ver2_rx_err_process_bottom_half(
 
 				// XIAOMI ADD: FeatureAutoEQ
 				phy_index = csid_hw->res_type - 0x4001;
-				if (phy_index > 0 && phy_index < MAX_CSIPHY) {
+				if (phy_index >= 0 && phy_index < MAX_CSIPHY) {
 					soc_info->phy_cfg_current_index[phy_index]++;
 					if (soc_info->phy_cfg_current_index[phy_index] >= 0xF) {
 						soc_info->phy_cfg_current_index[phy_index] = 0xF;

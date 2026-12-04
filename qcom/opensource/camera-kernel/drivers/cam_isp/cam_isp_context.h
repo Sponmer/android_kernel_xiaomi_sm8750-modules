@@ -495,6 +495,10 @@ struct cam_isp_context {
 	bool                                  sfe_en;
 	bool                                  standby_en;
 	bool                                  is_dumpped;
+	/*start by xiaomi*/
+	bool                                  epcr_skip_fisrt_frame;
+	bool                                  epcr_mode;
+	/*end by xiaomi*/
 };
 
 /**

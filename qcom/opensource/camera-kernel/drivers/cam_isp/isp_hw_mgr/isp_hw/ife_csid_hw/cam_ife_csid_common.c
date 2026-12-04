@@ -34,18 +34,22 @@ static int crc_error_cnt = 0;
 static long mipi_error_flag[6] = {0, 0, 0, 0, 0, 0};
 module_param_array(mipi_error_flag, long, &mipi_error_flag_cnt, 0644);
 module_param(crc_error_cnt, int, 0644);
+bool mipi_error_record_flag = true;
 
 void count_mipi_error(uint32_t res_type)
 {
 	struct timespec64   timestamp;
 	uint32_t            phy_id = 0;
+
 	if (res_type < mipi_error_flag_cnt + 0x4001 && res_type >= 0x4001)
 	{
 		phy_id = res_type - 0x4001;
 		CAM_GET_TIMESTAMP(timestamp);
-		mipi_error_flag[phy_id] = timestamp.tv_sec;
-		crc_error_cnt++;
-		crc_error_cnt=crc_error_cnt%65535;
+		if (mipi_error_record_flag) {
+			mipi_error_flag[phy_id] = timestamp.tv_sec;
+			crc_error_cnt++;
+			crc_error_cnt = crc_error_cnt % 65535;
+		}
 		CAM_ERR(CAM_ISP, "set mipi error flag: phy_id: %d, timestamp: sec: %ld, nsec: %ld,crc_error_cnt:%d",
 				phy_id, timestamp.tv_sec, timestamp.tv_nsec,crc_error_cnt);
 	}

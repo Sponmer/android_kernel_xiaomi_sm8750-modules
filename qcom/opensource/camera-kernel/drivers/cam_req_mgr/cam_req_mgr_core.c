@@ -22,6 +22,7 @@
 #include "cam_mem_mgr_api.h"
 #include "cam_cpas_api.h"
 #include "cam_dump_util.h"
+#include "cam_ife_csid_common.h" //xiaomi add
 
 /*xiaomi added detect framerate begin*/
 int          debug_tool_init_count = 0;
@@ -3185,6 +3186,7 @@ int cam_req_mgr_process_flush_req(void *priv, void *data)
 	switch (flush_info->flush_type) {
 	case CAM_REQ_MGR_FLUSH_TYPE_ALL:
 		link->last_flush_id = flush_info->req_id;
+		mipi_error_record_flag = false; // xiaomi add
 		CAM_INFO(CAM_CRM, "Last request id to flush is %lld on link 0x%x",
 			flush_info->req_id, link->link_hdl);
 		__cam_req_mgr_flush_req_slot(link);

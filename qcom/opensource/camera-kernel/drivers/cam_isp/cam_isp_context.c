@@ -5871,7 +5871,20 @@ static int __cam_isp_ctx_apply_default_req_settings(
 		}
 	}
 
-	if (isp_ctx->use_default_apply) {
+	/* xiaomi add support skip first frame for EPCR begin */
+	if ((isp_ctx->frame_id == 1) && (!list_empty(&ctx->pending_req_list)) &&
+		isp_ctx->epcr_mode && !isp_ctx->vfps_aux_context) {
+		struct cam_ctx_request *req;
+
+		spin_lock_bh(&ctx->lock);
+		req = list_first_entry(&ctx->pending_req_list, struct cam_ctx_request,
+			list);
+		spin_unlock_bh(&ctx->lock);
+
+		apply->request_id = req->request_id;
+		__cam_isp_ctx_apply_req_in_activated_state(ctx, apply, CAM_ISP_CTX_ACTIVATED_APPLIED);
+	/* xiaomi add support skip first frame for EPCR end */
+	} else if (isp_ctx->use_default_apply) {
 		hw_cmd_args.ctxt_to_hw_map = isp_ctx->hw_ctx;
 		hw_cmd_args.cmd_type = CAM_HW_MGR_CMD_INTERNAL;
 		isp_hw_cmd_args.u.default_cfg_params.last_applied_max_pd_req =
@@ -7504,6 +7517,8 @@ static int __cam_isp_ctx_release_dev_in_top_state(struct cam_context *ctx,
 	ctx_isp->init_received = false;
 	ctx_isp->offline_context = false;
 	ctx_isp->vfps_aux_context = false;
+	ctx_isp->epcr_mode = false; // xiaomi add support skip first frame for EPCR
+	ctx_isp->epcr_skip_fisrt_frame = false; // xiaomi add support skip first frame for EPCR
 	ctx_isp->rdi_only_context = false;
 	ctx_isp->req_info.last_bufdone_req_id = 0;
 	ctx_isp->v4l2_event_sub_ids = 0;
@@ -7557,6 +7572,7 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 	struct cam_hw_cmd_args           hw_cmd_args;
 	struct cam_isp_hw_cmd_args       isp_hw_cmd_args;
 	uint32_t                         packet_opcode = 0;
+	bool                             skip_add_req = false; // xiaomi add support skip first frame for EPCR
 	struct cam_isp_ch_ctx_fcg_config_internal *sfe_ch_ctx_fcg, *ife_ch_ctx_fcg;
 
 	CAM_DBG(CAM_ISP, "get free request object......ctx_idx: %u, link: 0x%x",
@@ -7658,6 +7674,15 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 		* ctx->max_out_map_entries);
 
 	INIT_LIST_HEAD(cfg.buf_tracker);
+	/* xiaomi add support skip first frame for EPCR begin */
+	if ((packet->header.request_id && (((packet->header.op_code + 1) & 0xF) == CAM_ISP_PACKET_INIT_DEV)) &&
+		!ctx_isp->vfps_aux_context && ctx_isp->epcr_skip_fisrt_frame) {
+		packet->header.op_code += 1;
+		req_isp->hw_update_data.packet_opcode_type = CAM_ISP_PACKET_UPDATE_DEV;
+		skip_add_req = true;
+		ctx_isp->epcr_mode = true;
+	}
+	/* xiaomi add support skip first frame for EPCR end */
 
 	rc = ctx->hw_mgr_intf->hw_prepare_update(
 		ctx->hw_mgr_intf->hw_mgr_priv, &cfg);
@@ -7736,7 +7761,7 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 				ctx->state, ctx->ctx_id, ctx->link_hdl);
 		}
 	} else {
-		if (ctx->state < CAM_CTX_READY) {
+		if ((ctx->state < CAM_CTX_READY) && (!ctx_isp->epcr_mode)) { //xiaomi add support skip first frame for EPCR
 			rc = -EINVAL;
 			CAM_ERR(CAM_ISP,
 			    "Received update req %lld in wrong state:%d, ctx_idx: %u, link: 0x%x",
@@ -7756,12 +7781,14 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 
 		if ((ctx_isp->offline_context) || (ctx_isp->vfps_aux_context)) {
 			__cam_isp_ctx_enqueue_request_in_order(ctx, req, true);
-		} else if (ctx->ctx_crm_intf->add_req) {
-			memset(&add_req, 0, sizeof(add_req));
-			add_req.link_hdl = ctx->link_hdl;
-			add_req.dev_hdl  = ctx->dev_hdl;
-			add_req.req_id   = req->request_id;
-			rc = ctx->ctx_crm_intf->add_req(&add_req);
+		} else {
+			if (ctx->ctx_crm_intf && ctx->ctx_crm_intf->add_req && !skip_add_req) { //xiaomi add support skip first frame for EPCR
+				memset(&add_req, 0, sizeof(add_req));
+				add_req.link_hdl = ctx->link_hdl;
+				add_req.dev_hdl  = ctx->dev_hdl;
+				add_req.req_id   = req->request_id;
+				rc = ctx->ctx_crm_intf->add_req(&add_req);
+			}
 			if (rc) {
 				if (rc == -EBADR)
 					CAM_INFO(CAM_ISP,
@@ -7777,10 +7804,6 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 				cam_debug_record_key_message(CAM_ISP,(void *)ctx,(void *)&add_req,-1,-1,EVENT_ADD_REQ);
 				//end
 			}
-		} else {
-			CAM_ERR(CAM_ISP, "Unable to add request: req id=%llu,ctx: %u,link: 0x%x",
-				req->request_id, ctx->ctx_id, ctx->link_hdl);
-			rc = -ENODEV;
 		}
 	}
 	if (rc)
@@ -9702,8 +9725,19 @@ static int __cam_isp_ctx_process_evt(struct cam_context *ctx,
 			ctx_isp->vfps_aux_context = true;
 		else
 			ctx_isp->vfps_aux_context = false;
+	ctx_isp->epcr_mode = false; // xiaomi add support skip first frame for EPCR
+	ctx_isp->epcr_skip_fisrt_frame = false; // xiaomi add support skip first frame for EPCR
 		CAM_DBG(CAM_ISP, "vfps_aux_context:%s on ctx: %u link: 0x%x",
 			CAM_BOOL_TO_YESNO(ctx_isp->vfps_aux_context), ctx->ctx_id, ctx->link_hdl);
+		/* xiaomi add support skip first frame for EPCR begin */
+		if (link_evt_data->u.properties_mask &
+			CAM_LINK_PROPERTY_SENSOR_EPCR_SKIP_FIRST_FRAME)
+			ctx_isp->epcr_skip_fisrt_frame = true;
+		else
+			ctx_isp->epcr_skip_fisrt_frame = false;
+		CAM_DBG(CAM_ISP, "epcr_skip_fisrt_frame:%s on ctx: %u link: 0x%x",
+			CAM_BOOL_TO_YESNO(ctx_isp->epcr_skip_fisrt_frame), ctx->ctx_id, ctx->link_hdl);
+		/* xiaomi add support skip first frame for EPCR end */
 		break;
 	case CAM_REQ_MGR_LINK_EVT_SENSOR_FRAME_INFO: {
 		hw_cmd_args.ctxt_to_hw_map = ctx->ctxt_to_hw_map;

@@ -14,6 +14,7 @@
 #include "cam_packet_util.h"
 #include "cam_req_mgr_dev.h"
 #include "cam_dump_util.h" //xiaomi add
+#include "cam_ife_csid_common.h" //xiaomi add
 
 #define CAM_SENSOR_PIPELINE_DELAY_MASK        0xFF
 #define CAM_SENSOR_MODESWITCH_DELAY_SHIFT     8
@@ -2244,6 +2245,7 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 		switch (opcode) {
 		case CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMON: {
 			i2c_set = &s_ctrl->i2c_data.streamon_settings;
+			mipi_error_record_flag = true; // xiaomi add
 			/* xiaomi add I2C trace begin */
 			trace_opcode_name(opcode, "CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMON");
 			/* xiaomi add I2C trace end */
@@ -2265,6 +2267,7 @@ int cam_sensor_apply_settings(struct cam_sensor_ctrl_t *s_ctrl,
 		}
 		case CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMOFF: {
 			i2c_set = &s_ctrl->i2c_data.streamoff_settings;
+			mipi_error_record_flag = true; // xiaomi add
 			/* xiaomi add I2C trace begin */
 			trace_opcode_name(opcode, "CAM_SENSOR_PACKET_OPCODE_SENSOR_STREAMOFF");
 			/* xiaomi add I2C trace end */

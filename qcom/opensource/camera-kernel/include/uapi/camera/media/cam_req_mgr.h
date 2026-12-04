@@ -395,11 +395,15 @@ struct cam_req_mgr_link_properties {
 
 /**
  * Request Manager : Link properties codes
- * @CAM_LINK_PROPERTY_NONE                     : No special property
- * @CAM_LINK_PROPERTY_SENSOR_STANDBY_AFTER_EOF : Standby the sensor after EOF
+ * @CAM_LINK_PROPERTY_NONE                         : No special property
+ * @CAM_LINK_PROPERTY_SENSOR_STANDBY_AFTER_EOF     : Standby the sensor after EOF
+ * @CAM_LINK_PROPERTY_SENSOR_EPCR_SKIP_FIRST_FRAME : Skip the fisrt frame for EPCR
  */
 #define CAM_LINK_PROPERTY_NONE                      0
 #define CAM_LINK_PROPERTY_SENSOR_STANDBY_AFTER_EOF  BIT(0)
+/* xiaomi add support skip first frame for EPCR begin */
+#define CAM_LINK_PROPERTY_SENSOR_EPCR_SKIP_FIRST_FRAME  BIT(16)
+/* xiaomi add support skip first frame for EPCR end */
 
 /**
  * cam_req_mgr specific opcode ids
