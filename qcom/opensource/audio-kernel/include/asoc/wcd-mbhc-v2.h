@@ -299,6 +299,7 @@ enum wcd_mbhc_event_state {
 	WCD_MBHC_EVENT_PA_HPHR,
 };
 
+
 struct wcd_mbhc_general_cfg {
 	u8 t_ldoh;
 	u8 t_bg_fast_settle;
@@ -441,6 +442,9 @@ struct wcd_mbhc_config {
 	u32 enable_usbc_analog;
 	bool moisture_duty_cycle_en;
 	bool usbss_hsj_connect_enable;
+	int uart_audio_switch_gpio;
+	struct device_node *uart_audio_switch_gpio_p; /* used by pinctrl API */
+	bool flip_switch;
 };
 
 struct wcd_mbhc_intr {

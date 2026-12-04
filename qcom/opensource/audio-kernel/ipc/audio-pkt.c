@@ -44,6 +44,11 @@ module_param_named(debug_mask, audio_pkt_debug_mask, int, 0664);
 #define APM_MEMORY_MAP_BIT_MASK_IS_OFFSET_MODE	0x00000004UL
 #define AUDIO_PKT_BUF_SIZE SZ_4K
 #define AUDIO_PKT_BACKUP_BUFFERS_NUM 10
+#define APM_CMD_GRAPH_CLOSE         0x01001004
+#define APM_CMD_GRAPH_OPEN          0x01001000
+#define APM_CMD_SET_CFG             0x01001006
+#define APM_CMD_GRAPH_STOP          0x01001003
+#define APM_CMD_GRAPH_START         0x01001002
 
 enum {
 	AUDIO_PKT_INFO = 1U << 0,
@@ -63,12 +68,22 @@ do {									      \
 	ipc_log_string(audio_pkt_ilctxt, "[%s]: "x, __func__, ##__VA_ARGS__); \
 } while (0)
 
+#define AUDIO_PKT_IPC_INFO(x, ...)						\
+do {									\
+	ipc_log_string(audio_pkt_ilctxt,			\
+		"[%s]: "x, __func__, ##__VA_ARGS__);		\
+} while (0)
 
 #define MODULE_NAME "audio-pkt"
 #define MINOR_NUMBER_COUNT 1
 #define AUDPKT_DRIVER_NAME "aud_pasthru_adsp"
 #define CHANNEL_NAME "adsp_apps"
 #define MAX_PACKET_SIZE 4096
+
+struct spf_cmd_basic_rsp {
+	uint32_t opcode;
+	int32_t status;
+};
 
 enum audio_pkt_state {
 	AUDIO_PKT_INIT,
@@ -503,12 +518,27 @@ static int audio_pkt_srvc_callback(struct gpr_device *adev,
 	struct sk_buff *skb;
 	struct gpr_hdr *hdr = (struct gpr_hdr *)data;
 	uint16_t hdr_size, pkt_size;
-
+	struct spf_cmd_basic_rsp *basic_rsp;
 	hdr_size = GPR_PKT_GET_HEADER_BYTE_SIZE(hdr->header);
 	pkt_size = GPR_PKT_GET_PACKET_BYTE_SIZE(hdr->header);
 
 	AUDIO_PKT_INFO("%s: header %d packet %d\n",
 		__func__,hdr_size, pkt_size);
+
+
+	if (hdr->opcode == GPR_IBASIC_RSP_RESULT &&
+	    pkt_size >= hdr_size &&
+	    pkt_size - hdr_size >= sizeof(*basic_rsp)) {
+		basic_rsp = GPR_PKT_GET_PAYLOAD(
+			struct spf_cmd_basic_rsp, hdr);
+		if(basic_rsp->opcode == APM_CMD_GRAPH_OPEN ||
+				basic_rsp->opcode == APM_CMD_GRAPH_CLOSE ||
+				basic_rsp->opcode == APM_CMD_SET_CFG ||
+				basic_rsp->opcode == APM_CMD_GRAPH_STOP ||
+				basic_rsp->opcode == APM_CMD_GRAPH_START) {
+			AUDIO_PKT_IPC_INFO("audio-pkt callback opcode:0x%x token:0x%x\n", basic_rsp->opcode, hdr->token);
+		}
+	}
 
 	skb = alloc_skb(pkt_size, GFP_ATOMIC);
 	if (!skb) {
@@ -716,6 +746,7 @@ static int audio_pkt_platform_driver_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, ap_priv);
+	audio_pkt_ilctxt = ipc_log_context_create(AUDIO_PKT_IPC_LOG_PAGE_CNT, audpkt_dev->dev_name, 0);
 	AUDIO_PKT_INFO("Audio Packet Port Driver Initialized\n");
 
 	goto done;
@@ -766,6 +797,8 @@ static int audio_pkt_platform_driver_remove(struct platform_device *adev)
 	cancel_work_sync(&audio_pkt_skb_backup_work);
 	skb_queue_purge(&audio_pkt_backup_buffers);
 	AUDIO_PKT_INFO("Audio Packet Port Driver Removed\n");
+	ipc_log_context_destroy(audio_pkt_ilctxt);
+	audio_pkt_ilctxt = NULL;
 
 	return 0;
 

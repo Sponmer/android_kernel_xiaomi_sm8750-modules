@@ -31,6 +31,7 @@
 #include <linux/msm_audio.h>
 #include <linux/firmware/qcom/qcom_scm.h>
 #include <soc/qcom/secure_buffer.h>
+
 #include <linux/of.h>
 
 MODULE_IMPORT_NS(DMA_BUF);
@@ -200,7 +201,7 @@ static int msm_audio_dma_buf_map(struct dma_buf *dma_buf,
 	if (IS_ERR(alloc_data->table)) {
 		rc = PTR_ERR(alloc_data->table);
 		dev_err(cb_dev,
-			"%s: Fail to map attachment, rc = %d\n",
+			"%s: Fail to map attachment, rc = %d[TF-NOSOUND][ION]\n",
 			__func__, rc);
 		goto detach_dma_buf;
 	}
@@ -564,7 +565,7 @@ static int msm_audio_ion_import(struct dma_buf **dma_buf, int fd,
 	if (ion_data->smmu_enabled) {
 		rc = msm_audio_ion_buf_map(*dma_buf, paddr, plen, iosys_vmap, ion_data);
 		if (rc) {
-			pr_err("%s: failed to map ION buf, rc = %d\n", __func__, rc);
+			pr_err("%s: failed to map ION buf, rc = %d [TF-NOSOUND]\n", __func__, rc);
 			goto err;
 		}
 		pr_debug("%s: mapped address = %pK, size=%zd\n", __func__,

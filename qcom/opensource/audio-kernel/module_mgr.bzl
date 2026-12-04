@@ -56,6 +56,20 @@ def _define_target_modules(target, variant, registry, modules, product = None, c
     enabled_modules = _get_enabled_module_objs(registry, modules)
     options = _combine_target_module_options(enabled_modules, config_options)
     headers = ["//vendor/qcom/kernel:all_headers"] + registry.hdrs
+    kernel_target = "sun" if target in (
+        "annibale",
+        "bixi",
+        "dada",
+        "haotian",
+        "luming",
+        "miro",
+        "nirvana",
+        "onyx",
+        "piano",
+        "warsaw",
+        "xuanyuan",
+        "yupei",
+    ) else target
     submodule_rules = []
 
     for module in enabled_modules:
@@ -68,7 +82,7 @@ def _define_target_modules(target, variant, registry, modules, product = None, c
 
         ddk_module(
             name = rule_name,
-            kernel_build = "//vendor/qcom/kernel:{}_{}".format(target, variant),
+            kernel_build = "//vendor/qcom/kernel:{}_{}".format(kernel_target, variant),
             srcs = srcs,
             out = "{}.ko".format(module.name),
             deps = deps,
