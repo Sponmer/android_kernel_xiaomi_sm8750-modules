@@ -1,3 +1,4 @@
+load(":xiaomi.bzl", "define_xiaomi_touch")
 load(":touch_modules.bzl", "touch_driver_modules")
 load(":touch_modules_build.bzl", "define_target_variant_modules")
 load(":target_variants.bzl", "get_all_variants")
@@ -21,30 +22,7 @@ def define_vienna(t,v):
 )
 
 def define_sun(t,v):
-    define_target_variant_modules(
-        target = t,
-        variant = v,
-        registry = touch_driver_modules,
-        modules = [
-            "atmel_mxt_ts",
-            "dummy_ts",
-            "goodix_ts",
-            "st_fts",
-            "focaltech_fts",
-            "qts"
-        ],
-        config_options = [
-            "TOUCH_DLKM_ENABLE",
-            "CONFIG_ARCH_SUN",
-            "CONFIG_MSM_TOUCH",
-            "CONFIG_TOUCHSCREEN_GOODIX_BRL",
-            "CONFIG_TOUCHSCREEN_ATMEL_MXT",
-            "CONFIG_TOUCHSCREEN_ST",
-            "CONFIG_TOUCH_FOCALTECH",
-            "CONFIG_QTS_ENABLE",
-            "CONFIG_TOUCHSCREEN_DUMMY"
-        ],
-)
+    define_xiaomi_touch(t, v)
 
 def define_sunvm(t,v):
     define_target_variant_modules(

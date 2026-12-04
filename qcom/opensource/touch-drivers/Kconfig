@@ -33,3 +33,23 @@ config TOUCHSCREEN_GT9XX_DEBUG
 	  to your system.
 
 	  If unsure, say N.
+
+# SPDX-License-Identifier: GPL-2.0-only
+menu "External Xiaomi touchscreen modules"
+config XIAOMI_TOUCH_EXTERNAL
+	bool "Build external Xiaomi touch framework"
+	depends on MODULES && INPUT_TOUCHSCREEN && QCOM_PANEL_EVENT_NOTIFIER
+	depends on !TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+	depends on !TOUCHSCREEN_SYNA_TCM2 && !TOUCHSCREEN_GOODIX_BRL_9916K
+	default n
+
+config XIAOMI_TOUCH_SYNA_TCM2
+	tristate "External haotian Synaptics TCM2 touchscreen"
+	depends on XIAOMI_TOUCH_EXTERNAL && SPI && m
+	default n
+
+config XIAOMI_TOUCH_GOODIX_9916K
+	tristate "External warsaw Goodix 9916K touchscreen"
+	depends on XIAOMI_TOUCH_EXTERNAL && SPI && I2C && m
+	default n
+endmenu
