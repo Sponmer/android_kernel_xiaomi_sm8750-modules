@@ -27,6 +27,7 @@ struct synx_hwfence_interops hwfence_shared_ops = { NULL };
 struct synx_hwfence_interops synx_shared_ops = { NULL };
 
 struct synx_device *synx_dev;
+static bool synx_ready;
 static atomic64_t synx_counter = ATOMIC64_INIT(1);
 
 DEFINE_RATELIMIT_STATE(synx_ratelimit_state, 1 * HZ, DEFAULT_RATELIMIT_BURST);
@@ -86,7 +87,8 @@ static struct dma_fence_ops synx_fence_ops = {
 	.release = synx_fence_release,
 };
 
-static int synx_create_sync_fd(struct dma_fence *fence)
+static int synx_create_sync_fd(struct dma_fence *fence,
+			       struct sync_file **file)
 {
 	int fd;
 	struct sync_file *sync_file;
@@ -104,7 +106,7 @@ static int synx_create_sync_fd(struct dma_fence *fence)
 		goto err;
 	}
 
-	fd_install(fd, sync_file->file);
+	*file = sync_file;
 	return fd;
 
 err:
@@ -2566,6 +2568,7 @@ static int synx_handle_get_fence(struct synx_private_ioctl_arg *k_ioctl,
 {
 	struct synx_fence_fd fence_fd;
 	struct dma_fence *fence;
+	struct sync_file *sync_file;
 
 	if (k_ioctl->size != sizeof(fence_fd))
 		return -SYNX_INVALID;
@@ -2578,18 +2581,24 @@ static int synx_handle_get_fence(struct synx_private_ioctl_arg *k_ioctl,
 	fence = synx_get_fence(session, fence_fd.synx_obj);
 	if (IS_ERR_OR_NULL(fence))
 		return -SYNX_INVALID;
-	fence_fd.fd = synx_create_sync_fd(fence);
+	fence_fd.fd = synx_create_sync_fd(fence, &sync_file);
 	/*
 	 * release additional reference taken in synx_get_fence.
 	 * additional reference ensures the fence is valid and
 	 * does not race with handle/fence release.
 	 */
 	dma_fence_put(fence);
+	if (fence_fd.fd < 0)
+		return fence_fd.fd;
 
 	if (copy_to_user(u64_to_user_ptr(k_ioctl->ioctl_ptr),
-			&fence_fd, k_ioctl->size))
+			&fence_fd, k_ioctl->size)) {
+		fput(sync_file->file);
+		put_unused_fd(fence_fd.fd);
 		return -EFAULT;
+	}
 
+	fd_install(fence_fd.fd, sync_file->file);
 	return SYNX_SUCCESS;
 }
 
@@ -2830,7 +2839,7 @@ struct synx_session *synx_internal_initialize(
 
 	if (__ratelimit(&synx_ratelimit_state))
 		dprintk(SYNX_INFO, "[sess :%llu] session created %s\n",
-			client->id, params->name);
+			client->id, client->name);
 
 	return (struct synx_session *)client;
 }
@@ -2872,6 +2881,10 @@ int synx_internal_uninitialize(struct synx_session *session)
 static int synx_open(struct inode *inode, struct file *filep)
 {
 	int rc = 0;
+
+	/* Observe initialization published by synx_init() before using synx_dev. */
+	if (!smp_load_acquire(&synx_ready))
+		return -EAGAIN;
 
 	dprintk(SYNX_VERB, "Enter pid: %d\n", current->pid);
 	filep->private_data = NULL;
@@ -3110,6 +3123,7 @@ static int synx_cdsp_restart_notifier(struct notifier_block *nb,
 
 static int __init synx_init(void)
 {
+	struct device *dev;
 	int rc;
 
 	dprintk(SYNX_INFO, "device initialization start\n");
@@ -3142,8 +3156,12 @@ static int __init synx_init(void)
 		rc = PTR_ERR(synx_dev->class);
 		goto err_class_create;
 	}
-	device_create(synx_dev->class, NULL, synx_dev->dev,
-		NULL, SYNX_DEVICE_NAME);
+	dev = device_create(synx_dev->class, NULL, synx_dev->dev,
+			    NULL, SYNX_DEVICE_NAME);
+	if (IS_ERR(dev)) {
+		rc = PTR_ERR(dev);
+		goto err_device_create;
+	}
 
 	synx_dev->wq_cb = alloc_workqueue(SYNX_WQ_CB_NAME,
 		WQ_HIGHPRI | WQ_UNBOUND, SYNX_WQ_CB_THREADS);
@@ -3152,13 +3170,15 @@ static int __init synx_init(void)
 	if (!synx_dev->wq_cb || !synx_dev->wq_cleanup) {
 		dprintk(SYNX_ERR,
 			"high priority work queue creation failed\n");
-		rc = -SYNX_INVALID;
+		rc = -SYNX_NOMEM;
 		goto fail;
 	}
 
 	synx_dev->native = vzalloc(sizeof(*synx_dev->native));
-	if (IS_ERR_OR_NULL(synx_dev->native))
+	if (IS_ERR_OR_NULL(synx_dev->native)) {
+		rc = -SYNX_NOMEM;
 		goto fail;
+	}
 
 	mutex_init(&synx_dev->vtbl_lock);
 	mutex_init(&synx_dev->error_lock);
@@ -3176,8 +3196,10 @@ static int __init synx_init(void)
 	synx_dev->cdsp_ssr.nb.notifier_call = synx_cdsp_restart_notifier;
 	synx_dev->cdsp_ssr.handle =
 		qcom_register_ssr_notifier("cdsp", &synx_dev->cdsp_ssr.nb);
-	if (synx_dev->cdsp_ssr.handle == NULL) {
+	if (IS_ERR_OR_NULL(synx_dev->cdsp_ssr.handle)) {
 		dprintk(SYNX_ERR, "SSR registration failed\n");
+		rc = IS_ERR(synx_dev->cdsp_ssr.handle) ?
+			PTR_ERR(synx_dev->cdsp_ssr.handle) : -SYNX_INVALID;
 		goto err;
 	}
 	rc = synx_hwfence_init_ops(&synx_hwfence_ops);
@@ -3196,15 +3218,25 @@ static int __init synx_init(void)
 
 	ipclite_register_client(synx_ipc_callback, NULL);
 	synx_local_mem_init();
+	/* Publish all initialized state before allowing character-device opens. */
+	smp_store_release(&synx_ready, true);
 
 	dprintk(SYNX_INFO, "device initialization success\n");
 
 	return 0;
 
 err:
-	vfree(synx_dev->native);
+	synx_remove_debugfs_dir(synx_dev);
+	mutex_destroy(&synx_dev->vtbl_lock);
+	mutex_destroy(&synx_dev->error_lock);
 fail:
+	if (synx_dev->wq_cleanup)
+		destroy_workqueue(synx_dev->wq_cleanup);
+	if (synx_dev->wq_cb)
+		destroy_workqueue(synx_dev->wq_cb);
+	vfree(synx_dev->native);
 	device_destroy(synx_dev->class, synx_dev->dev);
+err_device_create:
 	class_destroy(synx_dev->class);
 err_class_create:
 	cdev_del(&synx_dev->cdev);
@@ -3220,6 +3252,8 @@ static void __exit synx_exit(void)
 {
 	struct error_node *err_node, *err_node_tmp;
 
+	/* Prevent new opens from observing state being torn down. */
+	smp_store_release(&synx_ready, false);
 	flush_workqueue(synx_dev->wq_cb);
 	flush_workqueue(synx_dev->wq_cleanup);
 	device_destroy(synx_dev->class, synx_dev->dev);

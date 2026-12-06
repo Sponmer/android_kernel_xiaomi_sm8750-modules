@@ -188,6 +188,7 @@ struct synx_client {
 	u32 type;
 	bool active;
 	struct synx_device *device;
+	const struct synx_ops *ops;
 	char name[SYNX_OBJ_NAME_LEN];
 	u64 id;
 	u64 dma_context;

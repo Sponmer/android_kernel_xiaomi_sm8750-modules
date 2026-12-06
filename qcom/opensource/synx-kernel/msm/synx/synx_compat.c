@@ -3,11 +3,19 @@
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
+#include <linux/build_bug.h>
+#include <linux/stddef.h>
 #include <linux/types.h>
 #include "synx_api.h"
 #include "synx_hwfence.h"
 #include "synx_private.h"
 #include "synx_debugfs.h"
+
+static_assert(offsetof(struct synx_client, device) ==
+	      offsetof(struct synx_session, client));
+static_assert(offsetof(struct synx_client, ops) ==
+	      offsetof(struct synx_session, ops));
+static_assert(offsetof(struct synx_client, name) >= sizeof(struct synx_session));
 
 struct synx_ops synx_hwfence_ops = {
 	.uninitialize = NULL,
