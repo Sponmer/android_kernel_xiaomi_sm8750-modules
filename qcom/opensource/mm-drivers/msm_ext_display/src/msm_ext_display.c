@@ -605,6 +605,12 @@ static int msm_ext_disp_probe(struct platform_device *pdev)
 		goto end;
 	}
 
+	mutex_init(&ext_disp->lock);
+
+	INIT_LIST_HEAD(&ext_disp->display_list);
+	ext_disp->current_codec.type = EXT_DISPLAY_TYPE_MAX;
+	ext_disp->update_audio = false;
+
 	platform_set_drvdata(pdev, &ext_disp->ext_disp_data);
 	ext_disp->pdev = pdev;
 
@@ -617,24 +623,20 @@ static int msm_ext_disp_probe(struct platform_device *pdev)
 	ret = of_platform_populate(of_node, NULL, NULL, &pdev->dev);
 	if (ret) {
 		pr_err("Failed to add child devices. Error = %d\n", ret);
+		of_platform_depopulate(&pdev->dev);
 		goto child_node_failure;
 	} else {
 		pr_debug("%s: Added child devices.\n", __func__);
 	}
 
-	mutex_init(&ext_disp->lock);
-
-	INIT_LIST_HEAD(&ext_disp->display_list);
-	ext_disp->current_codec.type = EXT_DISPLAY_TYPE_MAX;
-	ext_disp->update_audio = false;
 
 	return ret;
 
 child_node_failure:
-	for (id = 0; id < MSM_EXT_DISP_MAX_CODECS; id++)
+	while (id-- > 0)
 		msm_ext_disp_extcon_unregister(ext_disp, id);
-
-	devm_kfree(&ext_disp->pdev->dev, ext_disp);
+	platform_set_drvdata(pdev, NULL);
+	mutex_destroy(&ext_disp->lock);
 end:
 	return ret;
 }
@@ -661,11 +663,12 @@ static int msm_ext_disp_remove(struct platform_device *pdev)
 	ext_disp = container_of(ext_disp_data, struct msm_ext_disp,
 				ext_disp_data);
 
+	of_platform_depopulate(&pdev->dev);
 	for (id = 0; id < MSM_EXT_DISP_MAX_CODECS; id++)
 		msm_ext_disp_extcon_unregister(ext_disp, id);
 
 	mutex_destroy(&ext_disp->lock);
-	devm_kfree(&ext_disp->pdev->dev, ext_disp);
+	platform_set_drvdata(pdev, NULL);
 
 end:
 	return ret;
