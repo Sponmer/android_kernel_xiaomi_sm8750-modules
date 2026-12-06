@@ -21,6 +21,7 @@
 #include "cnss_plat_ipc_qmi.h"
 #include "cnss_plat_ipc_service_v01.h"
 #include <linux/version.h>
+#include <linux/srcu.h>
 
 #define CNSS_MAX_FILE_SIZE (32 * 1024 * 1024)
 #define CNSS_PLAT_IPC_MAX_USER 1
@@ -65,18 +66,10 @@ struct cnss_plat_ipc_file_data {
  * struct cnss_plat_ipc_qmi_client_ctx: Context for QMI IPC client
  * @client_sq: QMI IPC client QRTR socket
  * @client_connected: QMI IPC client connection status
- * @connection_update_cb: Registered user callback for QMI connection status
- * @cb_ctx: Context for registered user
- * @num_user: Number of registered users
  */
 struct cnss_plat_ipc_qmi_client_ctx {
 	struct sockaddr_qrtr client_sq;
 	bool client_connected;
-
-	cnss_plat_ipc_connection_update
-		connection_update_cb[CNSS_PLAT_IPC_MAX_USER];
-	void *cb_ctx[CNSS_PLAT_IPC_MAX_USER];
-	u32 num_user;
 };
 
 /**
@@ -93,6 +86,19 @@ struct cnss_plat_ipc_qmi_svc_ctx {
 	struct cnss_plat_ipc_qmi_client_ctx
 		qmi_client_ctx[CNSS_PLAT_IPC_MAX_QMI_CLIENTS + 1];
 };
+
+struct cnss_plat_ipc_callback {
+	cnss_plat_ipc_connection_update callback;
+	void *context;
+};
+
+static struct cnss_plat_ipc_callback
+	ipc_clients[CNSS_PLAT_IPC_MAX_QMI_CLIENTS + 1][CNSS_PLAT_IPC_MAX_USER];
+static struct cnss_plat_ipc_callback __rcu
+	*ipc_active[CNSS_PLAT_IPC_MAX_QMI_CLIENTS + 1][CNSS_PLAT_IPC_MAX_USER];
+static DEFINE_MUTEX(ipc_writer_lock);
+DEFINE_STATIC_SRCU(ipc_srcu);
+static bool ipc_stopping;
 
 static struct cnss_plat_ipc_qmi_svc_ctx plat_ipc_qmi_svc;
 static struct cnss_plat_ipc_daemon_config daemon_cfg;
@@ -268,17 +274,20 @@ static int cnss_plat_ipc_deinit_file_data(struct cnss_plat_ipc_file_data *fd)
 static void
 cnss_plat_ipc_qmi_update_user(enum cnss_plat_ipc_qmi_client_id_v01 client_id)
 {
-	struct cnss_plat_ipc_qmi_svc_ctx *svc = &plat_ipc_qmi_svc;
-	struct cnss_plat_ipc_qmi_client_ctx *qmi_client =
-			&svc->qmi_client_ctx[client_id];
-	int i;
+	struct cnss_plat_ipc_callback *client;
+	bool connected;
+	int i, idx;
 
-	for (i = 0; i < qmi_client->num_user; i++) {
-		if (qmi_client->connection_update_cb[i])
-			qmi_client->connection_update_cb[i]
-						(qmi_client->cb_ctx[i],
-						qmi_client->client_connected);
+	if ((unsigned int)client_id > CNSS_PLAT_IPC_MAX_QMI_CLIENTS)
+		return;
+	connected = READ_ONCE(plat_ipc_qmi_svc.qmi_client_ctx[client_id].client_connected);
+	idx = srcu_read_lock(&ipc_srcu);
+	for (i = 0; i < CNSS_PLAT_IPC_MAX_USER; i++) {
+		client = srcu_dereference(ipc_active[client_id][i], &ipc_srcu);
+		if (client)
+			client->callback(client->context, connected);
 	}
+	srcu_read_unlock(&ipc_srcu, idx);
 }
 
 /**
@@ -972,66 +981,78 @@ EXPORT_SYMBOL(cnss_plat_ipc_qmi_daemon_config);
  * Return: 0 on success, negative error value otherwise
  */
 int cnss_plat_ipc_register(enum cnss_plat_ipc_qmi_client_id_v01 client_id,
-			   cnss_plat_ipc_connection_update
-			   connection_update_cb, void *cb_ctx)
+			   cnss_plat_ipc_connection_update connection_update_cb,
+			   void *cb_ctx)
 {
-	struct cnss_plat_ipc_qmi_svc_ctx *svc = &plat_ipc_qmi_svc;
-	struct cnss_plat_ipc_qmi_client_ctx *qmi_client;
-	int num_user;
+	struct cnss_plat_ipc_callback *client;
+	int i, slot = -1, ret = -EINVAL;
 
-	if (client_id < 0 || client_id > CNSS_PLAT_IPC_MAX_QMI_CLIENTS) {
-		cnss_plat_ipc_err("Invalid Client ID: %d\n", client_id);
+	if ((unsigned int)client_id > CNSS_PLAT_IPC_MAX_QMI_CLIENTS || !connection_update_cb)
 		return -EINVAL;
+
+	mutex_lock(&ipc_writer_lock);
+	if (ipc_stopping)
+		goto unlock;
+	for (i = 0; i < CNSS_PLAT_IPC_MAX_USER; i++) {
+		client = rcu_access_pointer(ipc_active[client_id][i]);
+		if (!client) {
+			if (slot < 0)
+				slot = i;
+			continue;
+		}
+		if (client->context == cb_ctx) {
+			ret = -EEXIST;
+			goto unlock;
+		}
 	}
-
-	qmi_client = &svc->qmi_client_ctx[client_id];
-	num_user = qmi_client->num_user;
-
-	if (num_user >= CNSS_PLAT_IPC_MAX_USER) {
-		cnss_plat_ipc_err("Max Service users reached\n");
-		return -EINVAL;
-	}
-
-	qmi_client->connection_update_cb[num_user] = connection_update_cb;
-	qmi_client->cb_ctx[num_user] = cb_ctx;
-	qmi_client->num_user++;
-
-	return 0;
+	if (slot < 0)
+		goto unlock;
+	client = &ipc_clients[client_id][slot];
+	client->callback = connection_update_cb;
+	client->context = cb_ctx;
+	rcu_assign_pointer(ipc_active[client_id][slot], client);
+	ret = 0;
+unlock:
+	mutex_unlock(&ipc_writer_lock);
+	return ret;
 }
 EXPORT_SYMBOL(cnss_plat_ipc_register);
 
-/**
- * cnss_plat_ipc_unregister() - Unregister QMI IPC client status callback
- * @client_id: User space QMI IPC client ID. Also works as
- *		array index for QMI client context
- * @cb_cbt: Callback context provided during registration
- *
- * Return: None
- */
+/* Process context; do not unregister from the callback being removed. */
 void cnss_plat_ipc_unregister(enum cnss_plat_ipc_qmi_client_id_v01 client_id,
 			      void *cb_ctx)
 {
-	struct cnss_plat_ipc_qmi_svc_ctx *svc = &plat_ipc_qmi_svc;
-	struct cnss_plat_ipc_qmi_client_ctx *qmi_client;
+	struct cnss_plat_ipc_callback *client;
 	int i;
 
-	if (client_id < 0 || client_id > CNSS_PLAT_IPC_MAX_QMI_CLIENTS) {
-		cnss_plat_ipc_err("Invalid Client ID: %d\n", client_id);
+	if ((unsigned int)client_id > CNSS_PLAT_IPC_MAX_QMI_CLIENTS)
 		return;
-	}
 
-	qmi_client = &svc->qmi_client_ctx[client_id];
-
-	for (i = 0; i < qmi_client->num_user; i++) {
-		if (qmi_client->cb_ctx[i] == cb_ctx) {
-			qmi_client->cb_ctx[i] = NULL;
-			qmi_client->connection_update_cb[i] = NULL;
-			qmi_client->num_user--;
-			break;
-		}
+	mutex_lock(&ipc_writer_lock);
+	for (i = 0; i < CNSS_PLAT_IPC_MAX_USER; i++) {
+		client = rcu_access_pointer(ipc_active[client_id][i]);
+		if (!client || client->context != cb_ctx)
+			continue;
+		rcu_assign_pointer(ipc_active[client_id][i], NULL);
+		synchronize_srcu(&ipc_srcu);
+		break;
 	}
+	mutex_unlock(&ipc_writer_lock);
 }
 EXPORT_SYMBOL(cnss_plat_ipc_unregister);
+
+static void cnss_plat_ipc_callbacks_stop(void)
+{
+	int id, i;
+
+	mutex_lock(&ipc_writer_lock);
+	ipc_stopping = true;
+	for (id = 0; id <= CNSS_PLAT_IPC_MAX_QMI_CLIENTS; id++)
+		for (i = 0; i < CNSS_PLAT_IPC_MAX_USER; i++)
+			rcu_assign_pointer(ipc_active[id][i], NULL);
+	synchronize_srcu(&ipc_srcu);
+	mutex_unlock(&ipc_writer_lock);
+}
 
 /**
  * cnss_plat_ipc_init_fn() - CNSS Platform qmi service init function
@@ -1077,14 +1098,13 @@ retry:
 	}
 
 	cnss_plat_ipc_info("CNSS Platform IPC QMI Service is started\n");
-	idr_init(&svc->file_idr);
-	mutex_init(&svc->file_idr_lock);
 	return;
 
 release_svc_hdl:
 	qmi_handle_release(svc->svc_hdl);
 free_svc_hdl:
 	kfree(svc->svc_hdl);
+	svc->svc_hdl = NULL;
 }
 
 /**
@@ -1119,6 +1139,8 @@ static int __init cnss_plat_ipc_qmi_svc_init(void)
 		return -ENODEV;
 
 	/* Schedule a work to do real init to avoid blocking here */
+	idr_init(&plat_ipc_qmi_svc.file_idr);
+	mutex_init(&plat_ipc_qmi_svc.file_idr_lock);
 	cnss_plat_ipc_logging_init();
 	schedule_work(&cnss_plat_ipc_init_work);
 	return 0;
@@ -1136,13 +1158,14 @@ static void __exit cnss_plat_ipc_qmi_svc_exit(void)
 	struct cnss_plat_ipc_qmi_svc_ctx *svc = &plat_ipc_qmi_svc;
 
 	cancel_work_sync(&cnss_plat_ipc_init_work);
+	cnss_plat_ipc_callbacks_stop();
 
 	if (svc->svc_hdl) {
 		qmi_handle_release(svc->svc_hdl);
 		kfree(svc->svc_hdl);
-		idr_destroy(&svc->file_idr);
+		svc->svc_hdl = NULL;
 	}
-
+	idr_destroy(&svc->file_idr);
 	cnss_plat_ipc_logging_deinit();
 }
 

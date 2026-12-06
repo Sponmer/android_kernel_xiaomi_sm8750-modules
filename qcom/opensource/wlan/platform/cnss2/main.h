@@ -181,6 +181,8 @@ struct cnss_pinctrl_info {
 	int xo_clk_gpio; /*qca6490 only */
 	int sw_ctrl_gpio;
 	int wlan_sw_ctrl_gpio;
+	struct gpio_desc *sw_ctrl_desc;
+	struct gpio_desc *wlan_sw_ctrl_desc;
 	int sw_ctrl_data_0_gpio;
 	int sw_ctrl_data_1_gpio;
 };
@@ -548,8 +550,14 @@ enum cnss_timeout_type {
 };
 
 struct cnss_sol_gpio {
+	bool dev_sol_gpio_requested;
+	bool dev_sol_irq_requested;
+	bool dev_sol_stopping;
+	bool host_sol_gpio_requested;
 	int dev_sol_gpio;
 	int dev_sol_irq;
+	struct mutex dev_sol_irq_lock; /* Serialize IRQ wake-depth transitions. */
+	bool dev_sol_irq_wake_enabled;
 	u32 dev_sol_counter;
 	int host_sol_gpio;
 };
@@ -614,6 +622,9 @@ struct cnss_xdump_helper {
 };
 
 struct cnss_wlan_tsf_info {
+	bool irq_requested;
+	bool gpio_requested;
+	bool stopping;
 	int wlan_tsf_gpio;
 	int irq_num;
 	void *context;
@@ -639,6 +650,23 @@ enum cnss_power_ctrl_mode {
 };
 
 struct cnss_plat_data {
+	bool fmd_notifier_registered;
+	bool ipc_notifier_registered;
+	bool subsys_registered;
+	bool sysfs_registered;
+	bool recovery_stopping;
+	bool event_stopping;
+	bool wlan_reg_work_initialized;
+	bool wlan_reg_stopping;
+	struct mutex event_dispatch_lock; /* drains active event handlers */
+	bool reboot_notifier_registered;
+	bool wlfw_initialized;
+	bool dms_initialized;
+	bool dms_work_initialized;
+	bool dms_stopping;
+	bool coex_initialized;
+	bool ims_initialized;
+	struct mutex wlfw_lifecycle_lock; /* serializes WLFW handle ownership */
 	struct platform_device *plat_dev;
 	enum cnss_driver_mode driver_mode;
 	void *bus_priv;
@@ -863,6 +891,8 @@ void cnss_get_qrtr_info(struct cnss_plat_data *plat_priv);
 void cnss_get_sleep_clk_supported(struct cnss_plat_data *plat_priv);
 void cnss_get_bwscal_info(struct cnss_plat_data *plat_priv);
 bool cnss_is_dual_wlan_enabled(void);
+void cnss_queue_wlan_reg_work(struct cnss_plat_data *plat_priv, unsigned long delay);
+void cnss_stop_wlan_reg_work(struct cnss_plat_data *plat_priv);
 int cnss_driver_event_post(struct cnss_plat_data *plat_priv,
 			   enum cnss_driver_event_type type,
 			   u32 flags, void *data);

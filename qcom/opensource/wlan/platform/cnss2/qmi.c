@@ -3898,7 +3898,7 @@ int cnss_wlfw_server_exit(struct cnss_plat_data *plat_priv)
 	clear_bit(CNSS_QMI_DEL_SERVER, &plat_priv->driver_state);
 
 	ret = cnss_qmi_init(plat_priv);
-	if (ret < 0) {
+	if (ret < 0 && ret != -ESHUTDOWN) {
 		cnss_pr_err("QMI WLFW service registraton failed, ret\n", ret);
 		CNSS_ASSERT(0);
 	}
@@ -3979,29 +3979,43 @@ static int cnss_qmi_add_lookup(struct cnss_plat_data *plat_priv)
 
 int cnss_qmi_init(struct cnss_plat_data *plat_priv)
 {
-	int ret = 0;
-	cnss_get_qrtr_info(plat_priv);
+	int ret;
 
+	mutex_lock(&plat_priv->wlfw_lifecycle_lock);
+	if (READ_ONCE(plat_priv->recovery_stopping)) {
+		ret = -ESHUTDOWN;
+		goto unlock;
+	}
+	if (plat_priv->wlfw_initialized) {
+		ret = -EBUSY;
+		goto unlock;
+	}
+	cnss_get_qrtr_info(plat_priv);
 	ret = qmi_handle_init(&plat_priv->qmi_wlfw,
 			      QMI_WLFW_MAX_RECV_BUF_SIZE,
 			      &qmi_wlfw_ops, qmi_wlfw_msg_handlers);
-	if (ret < 0) {
-		cnss_pr_err("Failed to initialize WLFW QMI handle, err: %d\n",
-			    ret);
-		goto out;
-	}
-
-	ret = cnss_qmi_add_lookup(plat_priv);
 	if (ret < 0)
-		cnss_pr_err("Failed to add WLFW QMI lookup, err: %d\n", ret);
+		goto unlock;
 
-out:
+	plat_priv->wlfw_initialized = true;
+	ret = cnss_qmi_add_lookup(plat_priv);
+	if (ret < 0) {
+		qmi_handle_release(&plat_priv->qmi_wlfw);
+		plat_priv->wlfw_initialized = false;
+	}
+unlock:
+	mutex_unlock(&plat_priv->wlfw_lifecycle_lock);
 	return ret;
 }
 
 void cnss_qmi_deinit(struct cnss_plat_data *plat_priv)
 {
-	qmi_handle_release(&plat_priv->qmi_wlfw);
+	mutex_lock(&plat_priv->wlfw_lifecycle_lock);
+	if (plat_priv->wlfw_initialized) {
+		qmi_handle_release(&plat_priv->qmi_wlfw);
+		plat_priv->wlfw_initialized = false;
+	}
+	mutex_unlock(&plat_priv->wlfw_lifecycle_lock);
 }
 
 int cnss_qmi_get_dms_mac(struct cnss_plat_data *plat_priv)
@@ -4124,13 +4138,17 @@ static void dms_del_server(struct qmi_handle *qmi_dms,
 {
 	struct cnss_plat_data *plat_priv =
 		container_of(qmi_dms, struct cnss_plat_data, qmi_dms);
+	unsigned long flags;
 
 	if (!plat_priv)
 		return;
 
-	if (test_bit(CNSS_DMS_DEL_SERVER, &plat_priv->driver_state)) {
+	spin_lock_irqsave(&plat_priv->event_lock, flags);
+	if (plat_priv->dms_stopping ||
+	    test_bit(CNSS_DMS_DEL_SERVER, &plat_priv->driver_state)) {
 		cnss_pr_info("DMS server delete or cnss remove in progress, Ignore server delete: 0x%lx\n",
 			     plat_priv->driver_state);
+		spin_unlock_irqrestore(&plat_priv->event_lock, flags);
 		return;
 	}
 
@@ -4139,11 +4157,18 @@ static void dms_del_server(struct qmi_handle *qmi_dms,
 	cnss_pr_info("QMI DMS service disconnected, state: 0x%lx\n",
 		     plat_priv->driver_state);
 	schedule_work(&plat_priv->cnss_dms_del_work);
+	spin_unlock_irqrestore(&plat_priv->event_lock, flags);
 }
 
 void cnss_cancel_dms_work(struct cnss_plat_data *plat_priv)
 {
-	cancel_work_sync(&plat_priv->cnss_dms_del_work);
+	unsigned long flags;
+
+	spin_lock_irqsave(&plat_priv->event_lock, flags);
+	WRITE_ONCE(plat_priv->dms_stopping, true);
+	spin_unlock_irqrestore(&plat_priv->event_lock, flags);
+	if (plat_priv->dms_work_initialized)
+		cancel_work_sync(&plat_priv->cnss_dms_del_work);
 }
 
 static struct qmi_ops qmi_dms_ops = {
@@ -4153,29 +4178,38 @@ static struct qmi_ops qmi_dms_ops = {
 
 int cnss_dms_init(struct cnss_plat_data *plat_priv)
 {
-	int ret = 0;
+	int ret;
 
+	if (READ_ONCE(plat_priv->dms_stopping))
+		return -ESHUTDOWN;
+	if (plat_priv->dms_initialized)
+		return -EBUSY;
+	if (!plat_priv->dms_work_initialized) {
+		INIT_WORK(&plat_priv->cnss_dms_del_work, cnss_dms_server_exit_work);
+		plat_priv->dms_work_initialized = true;
+	}
 	ret = qmi_handle_init(&plat_priv->qmi_dms, DMS_QMI_MAX_MSG_LEN,
 			      &qmi_dms_ops, NULL);
-	if (ret < 0) {
-		cnss_pr_err("Failed to initialize DMS handle, err: %d\n", ret);
-		goto out;
-	}
+	if (ret < 0)
+		return ret;
 
-	INIT_WORK(&plat_priv->cnss_dms_del_work, cnss_dms_server_exit_work);
-
+	plat_priv->dms_initialized = true;
 	ret = qmi_add_lookup(&plat_priv->qmi_dms, DMS_SERVICE_ID_V01,
 			     DMS_SERVICE_VERS_V01, 0);
-	if (ret < 0)
-		cnss_pr_err("Failed to add DMS lookup, err: %d\n", ret);
-out:
+	if (ret < 0) {
+		qmi_handle_release(&plat_priv->qmi_dms);
+		plat_priv->dms_initialized = false;
+	}
 	return ret;
 }
 
 void cnss_dms_deinit(struct cnss_plat_data *plat_priv)
 {
 	set_bit(CNSS_DMS_DEL_SERVER, &plat_priv->driver_state);
-	qmi_handle_release(&plat_priv->qmi_dms);
+	if (plat_priv->dms_initialized) {
+		qmi_handle_release(&plat_priv->qmi_dms);
+		plat_priv->dms_initialized = false;
+	}
 }
 
 int coex_antenna_switch_to_wlan_send_sync_msg(struct cnss_plat_data *plat_priv)
@@ -4408,7 +4442,11 @@ static struct qmi_ops coex_qmi_ops = {
 };
 
 int cnss_register_coex_service(struct cnss_plat_data *plat_priv)
-{	int ret;
+{
+	int ret;
+
+	if (plat_priv->coex_initialized)
+		return -EBUSY;
 
 	ret = qmi_handle_init(&plat_priv->coex_qmi,
 			      COEX_SERVICE_MAX_MSG_LEN,
@@ -4416,14 +4454,22 @@ int cnss_register_coex_service(struct cnss_plat_data *plat_priv)
 	if (ret < 0)
 		return ret;
 
+	plat_priv->coex_initialized = true;
 	ret = qmi_add_lookup(&plat_priv->coex_qmi, COEX_SERVICE_ID_V01,
 			     COEX_SERVICE_VERS_V01, 0);
+	if (ret < 0) {
+		qmi_handle_release(&plat_priv->coex_qmi);
+		plat_priv->coex_initialized = false;
+	}
 	return ret;
 }
 
 void cnss_unregister_coex_service(struct cnss_plat_data *plat_priv)
 {
-	qmi_handle_release(&plat_priv->coex_qmi);
+	if (plat_priv->coex_initialized) {
+		qmi_handle_release(&plat_priv->coex_qmi);
+		plat_priv->coex_initialized = false;
+	}
 }
 
 /* IMS Service */
@@ -4609,7 +4655,11 @@ static struct qmi_ops ims_qmi_ops = {
 };
 
 int cnss_register_ims_service(struct cnss_plat_data *plat_priv)
-{	int ret;
+{
+	int ret;
+
+	if (plat_priv->ims_initialized)
+		return -EBUSY;
 
 	ret = qmi_handle_init(&plat_priv->ims_qmi,
 			      IMSPRIVATE_SERVICE_MAX_MSG_LEN,
@@ -4617,12 +4667,20 @@ int cnss_register_ims_service(struct cnss_plat_data *plat_priv)
 	if (ret < 0)
 		return ret;
 
+	plat_priv->ims_initialized = true;
 	ret = qmi_add_lookup(&plat_priv->ims_qmi, IMSPRIVATE_SERVICE_ID_V01,
 			     IMSPRIVATE_SERVICE_VERS_V01, 0);
+	if (ret < 0) {
+		qmi_handle_release(&plat_priv->ims_qmi);
+		plat_priv->ims_initialized = false;
+	}
 	return ret;
 }
 
 void cnss_unregister_ims_service(struct cnss_plat_data *plat_priv)
 {
-	qmi_handle_release(&plat_priv->ims_qmi);
+	if (plat_priv->ims_initialized) {
+		qmi_handle_release(&plat_priv->ims_qmi);
+		plat_priv->ims_initialized = false;
+	}
 }

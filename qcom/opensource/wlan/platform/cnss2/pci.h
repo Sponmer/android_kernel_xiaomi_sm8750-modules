@@ -155,6 +155,9 @@ struct cnss_print_optimize {
 };
 
 struct cnss_pci_data {
+	bool removing;
+	spinlock_t async_lock; /* serializes time sync queue admission */
+	struct mutex time_sync_lifecycle_lock; /* drains direct initial updates */
 	struct pci_dev *pci_dev;
 	struct cnss_plat_data *plat_priv;
 	const struct pci_device_id *pci_device_id;

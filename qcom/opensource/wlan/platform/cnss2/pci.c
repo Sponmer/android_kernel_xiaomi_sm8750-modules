@@ -3567,6 +3567,17 @@ out:
 	return ret;
 }
 
+static void cnss_pci_queue_time_sync(struct cnss_pci_data *pci_priv,
+				     unsigned long delay)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&pci_priv->async_lock, flags);
+	if (!pci_priv->removing)
+		schedule_delayed_work(&pci_priv->time_sync_work, delay);
+	spin_unlock_irqrestore(&pci_priv->async_lock, flags);
+}
+
 static void cnss_pci_time_sync_work_hdlr(struct work_struct *work)
 {
 	struct cnss_pci_data *pci_priv =
@@ -3574,6 +3585,9 @@ static void cnss_pci_time_sync_work_hdlr(struct work_struct *work)
 	struct cnss_plat_data *plat_priv = pci_priv->plat_priv;
 	unsigned int time_sync_period_ms =
 		plat_priv->ctrl_params.time_sync_period;
+
+	if (READ_ONCE(pci_priv->removing))
+		return;
 
 	if (test_bit(DISABLE_TIME_SYNC, &plat_priv->ctrl_params.quirks)) {
 		cnss_pr_dbg("Time sync is disabled\n");
@@ -3594,8 +3608,7 @@ static void cnss_pci_time_sync_work_hdlr(struct work_struct *work)
 	mutex_lock(&pci_priv->bus_lock);
 	cnss_pci_update_timestamp(pci_priv);
 	mutex_unlock(&pci_priv->bus_lock);
-	schedule_delayed_work(&pci_priv->time_sync_work,
-			      msecs_to_jiffies(time_sync_period_ms));
+	cnss_pci_queue_time_sync(pci_priv, msecs_to_jiffies(time_sync_period_ms));
 
 runtime_pm_put:
 	cnss_pci_pm_runtime_mark_last_busy(pci_priv);
@@ -3624,7 +3637,13 @@ static int cnss_pci_start_time_sync_update(struct cnss_pci_data *pci_priv)
 		return -EINVAL;
 	}
 
+	mutex_lock(&pci_priv->time_sync_lifecycle_lock);
+	if (READ_ONCE(pci_priv->removing)) {
+		mutex_unlock(&pci_priv->time_sync_lifecycle_lock);
+		return -ESHUTDOWN;
+	}
 	cnss_pci_time_sync_work_hdlr(&pci_priv->time_sync_work.work);
+	mutex_unlock(&pci_priv->time_sync_lifecycle_lock);
 
 	return 0;
 }
@@ -4725,10 +4744,7 @@ int cnss_wlan_register_driver(struct cnss_wlan_driver *driver_ops)
 	 * until CBC is complete
 	 */
 	timeout = cnss_get_timeout(plat_priv, CNSS_TIMEOUT_CALIBRATION);
-	INIT_DELAYED_WORK(&plat_priv->wlan_reg_driver_work,
-			  cnss_wlan_reg_driver_work);
-	schedule_delayed_work(&plat_priv->wlan_reg_driver_work,
-			      msecs_to_jiffies(timeout));
+	cnss_queue_wlan_reg_work(plat_priv, msecs_to_jiffies(timeout));
 	cnss_pr_info("WLAN register driver deferred for Calibration\n");
 	return 0;
 register_driver:
@@ -8163,6 +8179,22 @@ static void cnss_boot_debug_timeout_hdlr(struct timer_list *t)
 		  jiffies + msecs_to_jiffies(BOOT_DEBUG_TIMEOUT_MS));
 }
 
+static void cnss_pci_stop_async(struct cnss_pci_data *pci_priv)
+{
+	unsigned long flags;
+
+	mutex_lock(&pci_priv->time_sync_lifecycle_lock);
+	spin_lock_irqsave(&pci_priv->async_lock, flags);
+	WRITE_ONCE(pci_priv->removing, true);
+	spin_unlock_irqrestore(&pci_priv->async_lock, flags);
+	mutex_unlock(&pci_priv->time_sync_lifecycle_lock);
+
+	cnss_stop_wlan_reg_work(pci_priv->plat_priv);
+	timer_shutdown_sync(&pci_priv->boot_debug_timer);
+	timer_shutdown_sync(&pci_priv->dev_rddm_timer);
+	cancel_delayed_work_sync(&pci_priv->time_sync_work);
+}
+
 static int cnss_pci_handle_mhi_sys_err(struct cnss_pci_data *pci_priv)
 {
 	struct cnss_plat_data *plat_priv = pci_priv->plat_priv;
@@ -8515,7 +8547,8 @@ static int cnss_pci_register_mhi(struct cnss_pci_data *pci_priv)
 	mhi_ctrl = mhi_alloc_controller();
 	if (!mhi_ctrl) {
 		cnss_pr_err("Invalid MHI controller context\n");
-		return -EINVAL;
+		ret = -ENOMEM;
+		goto deinit_qmi;
 	}
 
 	pci_priv->mhi_ctrl = mhi_ctrl;
@@ -8608,12 +8641,17 @@ static int cnss_pci_register_mhi(struct cnss_pci_data *pci_priv)
 	return 0;
 
 unreg_mhi:
+	cnss_unregister_subsys(plat_priv);
 	mhi_unregister_controller(mhi_ctrl);
 free_mhi_irq:
+	cnss_unregister_subsys(plat_priv);
 	kfree(mhi_ctrl->irq);
 free_mhi_ctrl:
+	cnss_unregister_subsys(plat_priv);
 	mhi_free_controller(mhi_ctrl);
-
+	pci_priv->mhi_ctrl = NULL;
+deinit_qmi:
+	cnss_qmi_deinit(plat_priv);
 	return ret;
 }
 
@@ -8621,6 +8659,7 @@ static void cnss_pci_unregister_mhi(struct cnss_pci_data *pci_priv)
 {
 	struct mhi_controller *mhi_ctrl = pci_priv->mhi_ctrl;
 
+	cnss_qmi_deinit(pci_priv->plat_priv);
 	if (pci_priv->device_id == QCA6174_DEVICE_ID)
 		return;
 
@@ -9055,6 +9094,7 @@ static int cnss_pci_probe(struct pci_dev *pci_dev,
 			  const struct pci_device_id *id)
 {
 	int ret = 0;
+	unsigned long flags;
 	struct cnss_pci_data *pci_priv;
 	struct device *dev = &pci_dev->dev;
 	int rc_num = cnss_pci_domain_nr(pci_dev);
@@ -9081,8 +9121,18 @@ static int cnss_pci_probe(struct pci_dev *pci_dev,
 	pci_priv->device_id = pci_dev->device;
 	cnss_set_pci_priv(pci_dev, pci_priv);
 	plat_priv->device_id = pci_dev->device;
-	plat_priv->bus_priv = pci_priv;
 	mutex_init(&pci_priv->bus_lock);
+	mutex_init(&pci_priv->time_sync_lifecycle_lock);
+	spin_lock_init(&pci_priv->async_lock);
+	timer_setup(&pci_priv->dev_rddm_timer, cnss_dev_rddm_timeout_hdlr, 0);
+	timer_setup(&pci_priv->boot_debug_timer, cnss_boot_debug_timeout_hdlr, 0);
+	INIT_DELAYED_WORK(&pci_priv->time_sync_work, cnss_pci_time_sync_work_hdlr);
+	INIT_DELAYED_WORK(&plat_priv->wlan_reg_driver_work, cnss_wlan_reg_driver_work);
+	spin_lock_irqsave(&plat_priv->event_lock, flags);
+	plat_priv->bus_priv = pci_priv;
+	plat_priv->wlan_reg_work_initialized = true;
+	plat_priv->wlan_reg_stopping = false;
+	spin_unlock_irqrestore(&plat_priv->event_lock, flags);
 	if (plat_priv->use_pm_domain)
 		dev->pm_domain = &cnss_pm_domain;
 
@@ -9161,12 +9211,6 @@ static int cnss_pci_probe(struct pci_dev *pci_dev,
 			cnss_pci_set_wlaon_pwr_ctrl(pci_priv, false, false,
 						    false);
 
-		timer_setup(&pci_priv->dev_rddm_timer,
-			    cnss_dev_rddm_timeout_hdlr, 0);
-		timer_setup(&pci_priv->boot_debug_timer,
-			    cnss_boot_debug_timeout_hdlr, 0);
-		INIT_DELAYED_WORK(&pci_priv->time_sync_work,
-				  cnss_pci_time_sync_work_hdlr);
 		cnss_pci_get_link_status(pci_priv);
 		cnss_pci_set_wlaon_pwr_ctrl(pci_priv, false, true, false);
 		cnss_pci_wake_gpio_init(pci_priv);
@@ -9193,20 +9237,30 @@ probe_done:
 	return 0;
 
 unreg_mhi:
+	cnss_unregister_subsys(plat_priv);
+	cnss_pci_stop_async(pci_priv);
 	cnss_pci_unregister_mhi(pci_priv);
 disable_msi:
+	cnss_unregister_subsys(plat_priv);
+	cnss_pci_stop_async(pci_priv);
 	cnss_pci_disable_msi(pci_priv);
 disable_bus:
+	cnss_unregister_subsys(plat_priv);
 	cnss_pci_disable_bus(pci_priv);
 dereg_pci_event:
+	cnss_unregister_subsys(plat_priv);
 	cnss_dereg_pci_event(pci_priv);
 deinit_smmu:
+	cnss_unregister_subsys(plat_priv);
 	cnss_pci_deinit_smmu(pci_priv);
 unregister_ramdump:
+	cnss_unregister_subsys(plat_priv);
 	cnss_unregister_ramdump(plat_priv);
 unregister_subsys:
 	cnss_unregister_subsys(plat_priv);
 reset_ctx:
+	cnss_pci_stop_async(pci_priv);
+	cnss_qmi_deinit(plat_priv);
 	plat_priv->bus_priv = NULL;
 out:
 	return ret;
@@ -9219,13 +9273,10 @@ static void cnss_pci_remove(struct pci_dev *pci_dev)
 		cnss_bus_dev_to_plat_priv(&pci_dev->dev);
 
 	clear_bit(CNSS_PCI_PROBE_DONE, &plat_priv->driver_state);
+	cnss_unregister_subsys(plat_priv);
+	cnss_pci_stop_async(pci_priv);
 	cnss_pci_unregister_driver_hdlr(pci_priv);
-	cnss_pci_free_aux_mem(pci_priv);
-	cnss_pci_free_tme_lite_mem(pci_priv);
-	cnss_pci_free_tme_opt_file_mem(pci_priv);
-	cnss_pci_free_m3_mem(pci_priv);
-	cnss_pci_free_fw_mem(pci_priv);
-	cnss_pci_free_qdss_mem(pci_priv);
+	cnss_unregister_ramdump(plat_priv);
 
 	switch (pci_dev->device) {
 	case QCA6290_DEVICE_ID:
@@ -9238,21 +9289,24 @@ static void cnss_pci_remove(struct pci_dev *pci_dev)
 	case COLOGNE_DEVICE_ID:
 	case FIG_DEVICE_ID:
 		cnss_pci_wake_gpio_deinit(pci_priv);
-		cnss_timer_delete(&pci_priv->boot_debug_timer);
-		cnss_del_rddm_timer(pci_priv);
 		break;
 	default:
 		break;
 	}
 
+	cnss_dereg_pci_event(pci_priv);
 	cnss_pci_unregister_mhi(pci_priv);
+	cnss_pci_free_aux_mem(pci_priv);
+	cnss_pci_free_tme_lite_mem(pci_priv);
+	cnss_pci_free_tme_opt_file_mem(pci_priv);
+	cnss_pci_free_m3_mem(pci_priv);
+	cnss_pci_free_fw_mem(pci_priv);
+	cnss_pci_free_qdss_mem(pci_priv);
+
 	cnss_pci_disable_msi(pci_priv);
 	cnss_pci_disable_bus(pci_priv);
-	cnss_dereg_pci_event(pci_priv);
 	cnss_pci_deinit_smmu(pci_priv);
 	if (plat_priv) {
-		cnss_unregister_ramdump(plat_priv);
-		cnss_unregister_subsys(plat_priv);
 		plat_priv->bus_priv = NULL;
 	} else {
 		cnss_pr_err("Plat_priv is null, Unable to unregister ramdump,subsys\n");

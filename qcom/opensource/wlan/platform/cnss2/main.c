@@ -7,6 +7,7 @@
 #include <linux/delay.h>
 #include <linux/devcoredump.h>
 #include <linux/elf.h>
+#include <linux/gpio/consumer.h>
 #include <linux/jiffies.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -33,6 +34,7 @@
 
 #include "cnss_plat_ipc_qmi.h"
 #include "cnss_utils.h"
+#include "cnss_utils_lifecycle.h"
 #include "main.h"
 #include "bus.h"
 #include "debug.h"
@@ -1706,6 +1708,27 @@ static char *cnss_driver_event_to_str(enum cnss_driver_event_type type)
 	return "UNKNOWN";
 };
 
+/* These internal event types transfer a single heap allocation to the queue. */
+static void cnss_event_release_data(enum cnss_driver_event_type type, void *data)
+{
+	switch (type) {
+	case CNSS_DRIVER_EVENT_SERVER_ARRIVE:
+	case CNSS_DRIVER_EVENT_COLD_BOOT_CAL_DONE:
+	case CNSS_DRIVER_EVENT_RECOVERY:
+	case CNSS_DRIVER_EVENT_IMS_WFC_CALL_IND:
+	case CNSS_DRIVER_EVENT_WLFW_TWT_CFG_IND:
+	case CNSS_DRIVER_EVENT_FW_MEM_FILE_SAVE:
+	case CNSS_DRIVER_EVENT_QDSS_TRACE_REQ_DATA:
+	case CNSS_DRIVER_EVENT_RESUME_POST_SOL:
+	case CNSS_DRIVER_EVENT_XO_TRIM_IND:
+	case CNSS_DRIVER_EVENT_XDUMP_BT_ARRIVAL:
+		kfree(data);
+		break;
+	default:
+		break;
+	}
+}
+
 int cnss_driver_event_post(struct cnss_plat_data *plat_priv,
 			   enum cnss_driver_event_type type,
 			   u32 flags, void *data)
@@ -1715,14 +1738,16 @@ int cnss_driver_event_post(struct cnss_plat_data *plat_priv,
 	int gfp = GFP_KERNEL;
 	int ret = 0;
 
-	if (!plat_priv)
+	if (!plat_priv) {
+		cnss_event_release_data(type, data);
 		return -ENODEV;
+	}
 
 	cnss_pr_dbg("Posting event: %s(%d)%s, state: 0x%lx flags: 0x%0x\n",
 		    cnss_driver_event_to_str(type), type,
 		    flags ? "-sync" : "", plat_priv->driver_state, flags);
 
-	if (type >= CNSS_DRIVER_EVENT_MAX) {
+	if ((unsigned int)type >= CNSS_DRIVER_EVENT_MAX) {
 		cnss_pr_err("Invalid Event type: %d, can't post", type);
 		return -EINVAL;
 	}
@@ -1731,8 +1756,10 @@ int cnss_driver_event_post(struct cnss_plat_data *plat_priv,
 		gfp = GFP_ATOMIC;
 
 	event = kzalloc(sizeof(*event), gfp);
-	if (!event)
+	if (!event) {
+		cnss_event_release_data(type, data);
 		return -ENOMEM;
+	}
 
 	cnss_pm_stay_awake(plat_priv);
 
@@ -1743,10 +1770,16 @@ int cnss_driver_event_post(struct cnss_plat_data *plat_priv,
 	event->sync = !!(flags & CNSS_EVENT_SYNC);
 
 	spin_lock_irqsave(&plat_priv->event_lock, irq_flags);
+	if (plat_priv->event_stopping) {
+		spin_unlock_irqrestore(&plat_priv->event_lock, irq_flags);
+		cnss_event_release_data(type, data);
+		kfree(event);
+		ret = -ESHUTDOWN;
+		goto out;
+	}
 	list_add_tail(&event->list, &plat_priv->event_list);
-	spin_unlock_irqrestore(&plat_priv->event_lock, irq_flags);
-
 	queue_work(plat_priv->event_wq, &plat_priv->event_work);
+	spin_unlock_irqrestore(&plat_priv->event_lock, irq_flags);
 
 	if (!(flags & CNSS_EVENT_SYNC))
 		goto out;
@@ -2295,11 +2328,20 @@ int cnss_enable_dev_sol_irq(struct cnss_plat_data *plat_priv)
 	if (sol_gpio->dev_sol_gpio < 0 || sol_gpio->dev_sol_irq <= 0)
 		return 0;
 
+	mutex_lock(&sol_gpio->dev_sol_irq_lock);
+	if (!sol_gpio->dev_sol_irq_requested || sol_gpio->dev_sol_stopping ||
+	    sol_gpio->dev_sol_irq_wake_enabled)
+		goto out;
+
 	ret = enable_irq_wake(sol_gpio->dev_sol_irq);
 	if (ret)
 		cnss_pr_err("Failed to enable device SOL as wake IRQ, err = %d\n",
 			    ret);
+	else
+		sol_gpio->dev_sol_irq_wake_enabled = true;
 
+out:
+	mutex_unlock(&sol_gpio->dev_sol_irq_lock);
 	return ret;
 }
 
@@ -2311,11 +2353,19 @@ int cnss_disable_dev_sol_irq(struct cnss_plat_data *plat_priv)
 	if (sol_gpio->dev_sol_gpio < 0 || sol_gpio->dev_sol_irq <= 0)
 		return 0;
 
+	mutex_lock(&sol_gpio->dev_sol_irq_lock);
+	if (!sol_gpio->dev_sol_irq_requested || !sol_gpio->dev_sol_irq_wake_enabled)
+		goto out;
+
 	ret = disable_irq_wake(sol_gpio->dev_sol_irq);
 	if (ret)
 		cnss_pr_err("Failed to disable device SOL as wake IRQ, err = %d\n",
 			    ret);
+	else
+		sol_gpio->dev_sol_irq_wake_enabled = false;
 
+out:
+	mutex_unlock(&sol_gpio->dev_sol_irq_lock);
 	return ret;
 }
 
@@ -2334,6 +2384,9 @@ static irqreturn_t cnss_dev_sol_handler(int irq, void *data)
 	struct cnss_plat_data *plat_priv = data;
 	struct cnss_sol_gpio *sol_gpio = &plat_priv->sol_gpio;
 	int sol_gpio_value;
+
+	if (READ_ONCE(sol_gpio->dev_sol_stopping))
+		return IRQ_HANDLED;
 
 	if (plat_priv->device_id == FIG_DEVICE_ID) {
 		cnss_pr_info("Dev sol received for fig\n");
@@ -2371,50 +2424,76 @@ static int cnss_init_dev_sol_gpio(struct cnss_plat_data *plat_priv)
 {
 	struct device *dev = &plat_priv->plat_dev->dev;
 	struct cnss_sol_gpio *sol_gpio = &plat_priv->sol_gpio;
-	int ret = 0;
+	int ret;
 
-	sol_gpio->dev_sol_gpio = of_get_named_gpio(dev->of_node,
-						   "wlan-dev-sol-gpio", 0);
+	mutex_init(&sol_gpio->dev_sol_irq_lock);
+	sol_gpio->dev_sol_irq = -EINVAL;
+	sol_gpio->dev_sol_gpio = of_get_named_gpio(dev->of_node, "wlan-dev-sol-gpio", 0);
 	if (sol_gpio->dev_sol_gpio < 0)
-		goto out;
-
-	cnss_pr_dbg("Get device SOL GPIO (%d) from device node\n",
-		    sol_gpio->dev_sol_gpio);
+		return 0;
 
 	ret = gpio_request(sol_gpio->dev_sol_gpio, "wlan_dev_sol_gpio");
-	if (ret) {
-		cnss_pr_err("Failed to request device SOL GPIO, err = %d\n",
-			    ret);
-		goto out;
-	}
-
-	gpio_direction_input(sol_gpio->dev_sol_gpio);
+	if (ret)
+		goto invalid_gpio;
+	sol_gpio->dev_sol_gpio_requested = true;
+	ret = gpio_direction_input(sol_gpio->dev_sol_gpio);
+	if (ret)
+		goto free_gpio;
 	sol_gpio->dev_sol_irq = gpio_to_irq(sol_gpio->dev_sol_gpio);
-
-	ret = request_irq(sol_gpio->dev_sol_irq, cnss_dev_sol_handler,
-			  IRQF_TRIGGER_FALLING, "wlan_dev_sol_irq", plat_priv);
-	if (ret) {
-		cnss_pr_err("Failed to request device SOL IRQ, err = %d\n", ret);
+	if (sol_gpio->dev_sol_irq <= 0) {
+		ret = sol_gpio->dev_sol_irq ?: -EINVAL;
 		goto free_gpio;
 	}
-
+	ret = request_irq(sol_gpio->dev_sol_irq, cnss_dev_sol_handler,
+			  IRQF_TRIGGER_FALLING, "wlan_dev_sol_irq", plat_priv);
+	if (ret)
+		goto free_gpio;
+	sol_gpio->dev_sol_irq_requested = true;
 	return 0;
 
 free_gpio:
 	gpio_free(sol_gpio->dev_sol_gpio);
-out:
+	sol_gpio->dev_sol_gpio_requested = false;
+invalid_gpio:
+	sol_gpio->dev_sol_gpio = -EINVAL;
+	sol_gpio->dev_sol_irq = -EINVAL;
 	return ret;
+}
+
+static void cnss_stop_dev_sol_irq(struct cnss_plat_data *plat_priv)
+{
+	struct cnss_sol_gpio *sol_gpio = &plat_priv->sol_gpio;
+	int irq = -EINVAL, ret;
+
+	mutex_lock(&sol_gpio->dev_sol_irq_lock);
+	WRITE_ONCE(sol_gpio->dev_sol_stopping, true);
+	if (sol_gpio->dev_sol_irq_requested) {
+		if (sol_gpio->dev_sol_irq_wake_enabled) {
+			ret = disable_irq_wake(sol_gpio->dev_sol_irq);
+			if (ret)
+				cnss_pr_err("Failed to disable SOL wake IRQ: %d\n", ret);
+			else
+				sol_gpio->dev_sol_irq_wake_enabled = false;
+		}
+		irq = sol_gpio->dev_sol_irq;
+		sol_gpio->dev_sol_irq_requested = false;
+	}
+	mutex_unlock(&sol_gpio->dev_sol_irq_lock);
+	if (irq > 0)
+		free_irq(irq, plat_priv);
 }
 
 static void cnss_deinit_dev_sol_gpio(struct cnss_plat_data *plat_priv)
 {
 	struct cnss_sol_gpio *sol_gpio = &plat_priv->sol_gpio;
 
-	if (sol_gpio->dev_sol_gpio < 0)
-		return;
-
-	free_irq(sol_gpio->dev_sol_irq, plat_priv);
-	gpio_free(sol_gpio->dev_sol_gpio);
+	cnss_stop_dev_sol_irq(plat_priv);
+	if (sol_gpio->dev_sol_gpio_requested) {
+		gpio_free(sol_gpio->dev_sol_gpio);
+		sol_gpio->dev_sol_gpio_requested = false;
+	}
+	sol_gpio->dev_sol_gpio = -EINVAL;
+	sol_gpio->dev_sol_irq = -EINVAL;
 }
 
 int cnss_set_host_sol_value(struct cnss_plat_data *plat_priv, int value)
@@ -2480,7 +2559,14 @@ static int cnss_init_host_sol_gpio(struct cnss_plat_data *plat_priv)
 		goto out;
 	}
 
-	gpio_direction_output(sol_gpio->host_sol_gpio, 0);
+	sol_gpio->host_sol_gpio_requested = true;
+	ret = gpio_direction_output(sol_gpio->host_sol_gpio, 0);
+	if (ret) {
+		gpio_free(sol_gpio->host_sol_gpio);
+		sol_gpio->host_sol_gpio_requested = false;
+		sol_gpio->host_sol_gpio = -EINVAL;
+		return ret;
+	}
 
 	return 0;
 
@@ -2492,10 +2578,12 @@ static void cnss_deinit_host_sol_gpio(struct cnss_plat_data *plat_priv)
 {
 	struct cnss_sol_gpio *sol_gpio = &plat_priv->sol_gpio;
 
-	if (sol_gpio->host_sol_gpio < 0)
+	if (!sol_gpio->host_sol_gpio_requested)
 		return;
 
 	gpio_free(sol_gpio->host_sol_gpio);
+	sol_gpio->host_sol_gpio_requested = false;
+	sol_gpio->host_sol_gpio = -EINVAL;
 }
 
 static int cnss_init_sol_gpio(struct cnss_plat_data *plat_priv)
@@ -3688,12 +3776,17 @@ static void cnss_recovery_work_handler(struct work_struct *work)
 void cnss_device_crashed(struct device *dev)
 {
 	struct cnss_plat_data *plat_priv = cnss_bus_dev_to_plat_priv(dev);
+	unsigned long flags;
 
 	if (!plat_priv)
 		return;
 
-	set_bit(CNSS_DRIVER_RECOVERY, &plat_priv->driver_state);
-	schedule_work(&plat_priv->recovery_work);
+	spin_lock_irqsave(&plat_priv->event_lock, flags);
+	if (!plat_priv->recovery_stopping) {
+		set_bit(CNSS_DRIVER_RECOVERY, &plat_priv->driver_state);
+		schedule_work(&plat_priv->recovery_work);
+	}
+	spin_unlock_irqrestore(&plat_priv->event_lock, flags);
 }
 EXPORT_SYMBOL(cnss_device_crashed);
 #endif /* CONFIG_MSM_SUBSYSTEM_RESTART */
@@ -4168,9 +4261,8 @@ static int cnss_cold_boot_cal_start_hdlr(struct cnss_plat_data *plat_priv)
 					   CNSS_TIMEOUT_CALIBRATION);
 		cnss_pr_dbg("Restarting calibration %ds timeout\n",
 			    timeout / 1000);
-		if (cancel_delayed_work_sync(&plat_priv->wlan_reg_driver_work))
-			schedule_delayed_work(&plat_priv->wlan_reg_driver_work,
-					      msecs_to_jiffies(timeout));
+		if (cancel_delayed_work(&plat_priv->wlan_reg_driver_work))
+			cnss_queue_wlan_reg_work(plat_priv, msecs_to_jiffies(timeout));
 	}
 	reinit_completion(&plat_priv->cal_complete);
 	ret = cnss_bus_dev_powerup(plat_priv);
@@ -4191,9 +4283,8 @@ mark_cal_fail:
 
 			cnss_pr_info("Schedule WLAN driver load\n");
 
-			if (cancel_delayed_work_sync(&plat_priv->wlan_reg_driver_work))
-				schedule_delayed_work(&plat_priv->wlan_reg_driver_work,
-						      0);
+			if (cancel_delayed_work(&plat_priv->wlan_reg_driver_work))
+				cnss_queue_wlan_reg_work(plat_priv, 0);
 		}
 	}
 
@@ -4254,9 +4345,8 @@ skip_shutdown:
 			goto out;
 
 		cnss_pr_dbg("Schedule WLAN driver load\n");
-		if (cancel_delayed_work_sync(&plat_priv->wlan_reg_driver_work))
-			schedule_delayed_work(&plat_priv->wlan_reg_driver_work,
-					      0);
+		if (cancel_delayed_work(&plat_priv->wlan_reg_driver_work))
+			cnss_queue_wlan_reg_work(plat_priv, 0);
 	}
 out:
 	kfree(data);
@@ -4701,6 +4791,12 @@ static void cnss_driver_event_work(struct work_struct *work)
 			    event->sync ? "-sync" : "", event->type,
 			    plat_priv->driver_state);
 
+		mutex_lock(&plat_priv->event_dispatch_lock);
+		if (READ_ONCE(plat_priv->event_stopping)) {
+			cnss_event_release_data(event->type, event->data);
+			ret = -ESHUTDOWN;
+			goto complete_event;
+		}
 		switch (event->type) {
 		case CNSS_DRIVER_EVENT_SERVER_ARRIVE:
 			ret = cnss_wlfw_server_arrive(plat_priv, event->data);
@@ -4801,11 +4897,12 @@ static void cnss_driver_event_work(struct work_struct *work)
 		default:
 			cnss_pr_err("Invalid driver event type: %d",
 				    event->type);
-			kfree(event);
-			spin_lock_irqsave(&plat_priv->event_lock, flags);
-			continue;
+			ret = -EINVAL;
+			break;
 		}
 
+complete_event:
+		mutex_unlock(&plat_priv->event_dispatch_lock);
 		spin_lock_irqsave(&plat_priv->event_lock, flags);
 		if (event->sync) {
 			event->ret = ret;
@@ -4858,6 +4955,7 @@ int cnss_register_subsys(struct cnss_plat_data *plat_priv)
 		goto unregister_subsys;
 	}
 
+	plat_priv->subsys_registered = true;
 	return 0;
 
 unregister_subsys:
@@ -4870,9 +4968,12 @@ void cnss_unregister_subsys(struct cnss_plat_data *plat_priv)
 {
 	struct cnss_subsys_info *subsys_info;
 
+	if (!plat_priv->subsys_registered)
+		return;
 	subsys_info = &plat_priv->subsys_info;
 	subsystem_put(subsys_info->subsys_handle);
 	subsys_unregister(subsys_info->subsys_device);
+	plat_priv->subsys_registered = false;
 }
 
 static void *cnss_create_ramdump_device(struct cnss_plat_data *plat_priv)
@@ -4978,6 +5079,7 @@ int cnss_register_subsys(struct cnss_plat_data *plat_priv)
 		return -EINVAL;
 	}
 
+	plat_priv->subsys_registered = true;
 	return 0;
 }
 
@@ -4985,10 +5087,14 @@ void cnss_unregister_subsys(struct cnss_plat_data *plat_priv)
 {
 	int ret;
 
+	if (!plat_priv->subsys_registered)
+		return;
 	ret = atomic_notifier_chain_unregister(&panic_notifier_list,
 					       &plat_priv->panic_nb);
 	if (ret)
 		cnss_pr_err("Failed to unregister panic handler\n");
+	else
+		plat_priv->subsys_registered = false;
 }
 
 #if IS_ENABLED(CONFIG_QCOM_MEMORY_DUMP_V2)
@@ -6735,31 +6841,35 @@ static void cnss_remove_sysfs_link(struct cnss_plat_data *plat_priv)
 
 static int cnss_create_sysfs(struct cnss_plat_data *plat_priv)
 {
-	int ret = 0;
+	struct device *dev = &plat_priv->plat_dev->dev;
+	int ret;
 
-	ret = devm_device_add_group(&plat_priv->plat_dev->dev,
-				    &cnss_attr_group);
+	ret = device_add_group(dev, &cnss_attr_group);
+	if (ret)
+		return ret;
+
+	ret = cnss_create_sysfs_link(plat_priv);
 	if (ret) {
-		cnss_pr_err("Failed to create cnss device group, err = %d\n",
-			    ret);
-		goto out;
+		device_remove_group(dev, &cnss_attr_group);
+		return ret;
 	}
-
-	cnss_create_sysfs_link(plat_priv);
-
+	plat_priv->sysfs_registered = true;
 	return 0;
-out:
-	return ret;
 }
 
 static void cnss_remove_sysfs(struct cnss_plat_data *plat_priv)
 {
+	if (!plat_priv->sysfs_registered)
+		return;
 	cnss_remove_sysfs_link(plat_priv);
+	device_remove_group(&plat_priv->plat_dev->dev, &cnss_attr_group);
+	plat_priv->sysfs_registered = false;
 }
 
 static int cnss_event_work_init(struct cnss_plat_data *plat_priv)
 {
 	spin_lock_init(&plat_priv->event_lock);
+	mutex_init(&plat_priv->event_dispatch_lock);
 	plat_priv->event_wq = alloc_workqueue("cnss_driver_event",
 					      WQ_UNBOUND, 1);
 	if (!plat_priv->event_wq) {
@@ -6773,8 +6883,45 @@ static int cnss_event_work_init(struct cnss_plat_data *plat_priv)
 	return 0;
 }
 
+void cnss_queue_wlan_reg_work(struct cnss_plat_data *plat_priv, unsigned long delay)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&plat_priv->event_lock, flags);
+	if (plat_priv->wlan_reg_work_initialized &&
+	    !plat_priv->event_stopping && !plat_priv->wlan_reg_stopping)
+		schedule_delayed_work(&plat_priv->wlan_reg_driver_work, delay);
+	spin_unlock_irqrestore(&plat_priv->event_lock, flags);
+}
+
+void cnss_stop_wlan_reg_work(struct cnss_plat_data *plat_priv)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&plat_priv->event_lock, flags);
+	plat_priv->wlan_reg_stopping = true;
+	spin_unlock_irqrestore(&plat_priv->event_lock, flags);
+	if (plat_priv->wlan_reg_work_initialized)
+		cancel_delayed_work_sync(&plat_priv->wlan_reg_driver_work);
+}
+
+static void cnss_event_work_stop(struct cnss_plat_data *plat_priv)
+{
+	unsigned long flags;
+
+	/* Finish the active handler with its transports and bus still intact. */
+	mutex_lock(&plat_priv->event_dispatch_lock);
+	spin_lock_irqsave(&plat_priv->event_lock, flags);
+	WRITE_ONCE(plat_priv->event_stopping, true);
+	spin_unlock_irqrestore(&plat_priv->event_lock, flags);
+	mutex_unlock(&plat_priv->event_dispatch_lock);
+	cnss_stop_wlan_reg_work(plat_priv);
+	flush_workqueue(plat_priv->event_wq);
+}
+
 static void cnss_event_work_deinit(struct cnss_plat_data *plat_priv)
 {
+	cnss_event_work_stop(plat_priv);
 	destroy_workqueue(plat_priv->event_wq);
 }
 
@@ -6961,8 +7108,18 @@ static void cnss_fmd_status_update_cb(void *cb_ctx, bool status)
 	if (status) {
 		set_bit(CNSS_IN_REBOOT, &plat_priv->driver_state);
 		cnss_bus_update_status(plat_priv, CNSS_BUS_EVENT);
-		cnss_bus_fmd_status(plat_priv, status);
+		if (plat_priv->bus_priv)
+			cnss_bus_fmd_status(plat_priv, status);
 	}
+}
+
+static void cnss_fmd_notifier_deinit(struct cnss_plat_data *plat_priv)
+{
+	if (!plat_priv->fmd_notifier_registered)
+		return;
+	cnss_utils_unregister_status_notifier(CNSS_UTILS_FMD_STATUS,
+					      cnss_fmd_status_update_cb, plat_priv);
+	plat_priv->fmd_notifier_registered = false;
 }
 
 static int cnss_get_wlan_tsf_gpio_info(struct cnss_plat_data *plat_priv)
@@ -7079,6 +7236,9 @@ static irqreturn_t cnss_wlan_tsf_capture_irq_handler(int irq, void *ctx)
 	return IRQ_WAKE_THREAD;
 }
 
+/* IRQ callbacks do not take this lock; free_irq() drains them before reset. */
+static DEFINE_MUTEX(cnss_tsf_lock);
+
 static int cnss_wlan_tsf_init(struct cnss_wlan_tsf_info *tsf_info)
 {
 	int ret;
@@ -7087,45 +7247,56 @@ static int cnss_wlan_tsf_init(struct cnss_wlan_tsf_info *tsf_info)
 		return -EINVAL;
 
 	ret = gpio_request(tsf_info->wlan_tsf_gpio, "wlan_tsf_gpio");
-	if (ret) {
-		cnss_pr_err("Failed to request TSF GPIO %d, err = %d\n",
-				tsf_info->wlan_tsf_gpio, ret);
+	if (ret)
 		return ret;
-	}
-
-	gpio_direction_input(tsf_info->wlan_tsf_gpio);
+	tsf_info->gpio_requested = true;
+	ret = gpio_direction_input(tsf_info->wlan_tsf_gpio);
+	if (ret)
+		goto free_gpio;
 	tsf_info->irq_num = gpio_to_irq(tsf_info->wlan_tsf_gpio);
-	cnss_pr_dbg("WLAN TSF IRQ: %d\n", tsf_info->irq_num);
 	if (tsf_info->irq_num < 0) {
-		gpio_free(tsf_info->wlan_tsf_gpio);
-		return -EINVAL;
+		ret = tsf_info->irq_num;
+		goto free_gpio;
 	}
 
 	ret = request_threaded_irq(tsf_info->irq_num,
 				   cnss_wlan_tsf_capture_irq_handler,
 				   cnss_wlan_tsf_capture_threaded_handler,
 				   IRQF_SHARED | IRQF_TRIGGER_RISING,
-				   "wlan_tsf", (void *)tsf_info);
-	if (ret) {
-		gpio_free(tsf_info->wlan_tsf_gpio);
-		cnss_pr_err("Failed to request TSF IRQ, err = %d\n", ret);
-	}
+				   "wlan_tsf", tsf_info);
+	if (ret)
+		goto free_gpio;
+	tsf_info->irq_requested = true;
+	return 0;
 
-	cnss_pr_dbg("request irq[%d], result: %d\n", tsf_info->irq_num, ret);
+free_gpio:
+	gpio_free(tsf_info->wlan_tsf_gpio);
+	tsf_info->gpio_requested = false;
+	tsf_info->irq_num = -EINVAL;
 	return ret;
 }
 
 static void cnss_wlan_tsf_deinit(struct cnss_wlan_tsf_info *tsf_info)
 {
-	if (tsf_info->irq_num >= 0)
-		free_irq(tsf_info->irq_num, (void *)tsf_info);
-
-	if (tsf_info->wlan_tsf_gpio >= 0)
+	if (tsf_info->irq_requested) {
+		free_irq(tsf_info->irq_num, tsf_info);
+		tsf_info->irq_requested = false;
+	}
+	if (tsf_info->gpio_requested) {
 		gpio_free(tsf_info->wlan_tsf_gpio);
-
+		tsf_info->gpio_requested = false;
+	}
 	tsf_info->irq_num = -EINVAL;
 	tsf_info->wlan_tsf_handler = NULL;
 	tsf_info->context = NULL;
+}
+
+static void cnss_wlan_tsf_stop(struct cnss_plat_data *plat_priv)
+{
+	mutex_lock(&cnss_tsf_lock);
+	plat_priv->tsf_info.stopping = true;
+	cnss_wlan_tsf_deinit(&plat_priv->tsf_info);
+	mutex_unlock(&cnss_tsf_lock);
 }
 
 int cnss_register_tsf_captured_handler(struct device *dev,
@@ -7136,38 +7307,43 @@ int cnss_register_tsf_captured_handler(struct device *dev,
 	struct cnss_wlan_tsf_info *tsf_info;
 	int ret;
 
-	if (!plat_priv) {
-		cnss_pr_err("plat_priv is NULL!\n");
+	if (!plat_priv || !handler)
 		return -EINVAL;
-	}
 
+	mutex_lock(&cnss_tsf_lock);
 	tsf_info = &plat_priv->tsf_info;
-	ret = cnss_wlan_tsf_init(tsf_info);
-	if (ret) {
-		cnss_pr_err("wlan tsf irq is not initialized\n");
-		return -EINVAL;
+	if (tsf_info->stopping) {
+		ret = -ENODEV;
+		goto unlock;
 	}
-
+	if (tsf_info->irq_requested) {
+		ret = -EBUSY;
+		goto unlock;
+	}
+	/* request_threaded_irq() may invoke the handler before returning. */
 	tsf_info->wlan_tsf_handler = handler;
 	tsf_info->context = ctx;
-	return 0;
+	ret = cnss_wlan_tsf_init(tsf_info);
+	if (ret) {
+		tsf_info->wlan_tsf_handler = NULL;
+		tsf_info->context = NULL;
+	}
+unlock:
+	mutex_unlock(&cnss_tsf_lock);
+	return ret;
 }
 EXPORT_SYMBOL(cnss_register_tsf_captured_handler);
 
 int cnss_unregister_tsf_captured_handler(struct device *dev, void *ctx)
 {
 	struct cnss_plat_data *plat_priv = cnss_bus_dev_to_plat_priv(dev);
-	struct cnss_wlan_tsf_info *tsf_info;
 
-	if (!plat_priv) {
-		cnss_pr_err("plat_priv is NULL!\n");
+	if (!plat_priv)
 		return -EINVAL;
-	}
 
-	tsf_info = &plat_priv->tsf_info;
-	cnss_wlan_tsf_deinit(tsf_info);
-	tsf_info->wlan_tsf_handler = NULL;
-	tsf_info->context = NULL;
+	mutex_lock(&cnss_tsf_lock);
+	cnss_wlan_tsf_deinit(&plat_priv->tsf_info);
+	mutex_unlock(&cnss_tsf_lock);
 	return 0;
 }
 EXPORT_SYMBOL(cnss_unregister_tsf_captured_handler);
@@ -7188,6 +7364,7 @@ static int cnss_misc_init(struct cnss_plat_data *plat_priv)
 		cnss_pr_err("Failed to init platform device wakeup source, err = %d\n",
 			    ret);
 
+	mutex_init(&plat_priv->wlfw_lifecycle_lock);
 	INIT_WORK(&plat_priv->recovery_work, cnss_recovery_work_handler);
 	init_completion(&plat_priv->power_up_complete);
 	init_completion(&plat_priv->cal_complete);
@@ -7202,6 +7379,8 @@ static int cnss_misc_init(struct cnss_plat_data *plat_priv)
 	if (ret)
 		cnss_pr_err("Failed to register reboot notifier, err = %d\n",
 			    ret);
+	else
+		plat_priv->reboot_notifier_registered = true;
 
 	plat_priv->recovery_ws =
 		wakeup_source_register(&plat_priv->plat_dev->dev,
@@ -7215,10 +7394,9 @@ static int cnss_misc_init(struct cnss_plat_data *plat_priv)
 	if (ret)
 		cnss_pr_err("QMI IPC connection call back register failed, err = %d\n",
 			    ret);
+	else
+		plat_priv->ipc_notifier_registered = true;
 
-	cnss_utils_register_status_notifier(CNSS_UTILS_FMD_STATUS,
-					    cnss_fmd_status_update_cb,
-					    plat_priv);
 	cnss_sram_dump_init(plat_priv);
 
 	if (of_property_read_bool(plat_priv->plat_dev->dev.of_node,
@@ -7251,18 +7429,43 @@ static void cnss_sram_dump_deinit(struct cnss_plat_data *plat_priv)
 }
 #endif
 
-static void cnss_misc_deinit(struct cnss_plat_data *plat_priv)
+static void cnss_stop_recovery(struct cnss_plat_data *plat_priv)
 {
-	cnss_plat_ipc_unregister(CNSS_PLAT_IPC_DAEMON_QMI_CLIENT_V01,
-				 plat_priv);
+	unsigned long flags;
+
+	spin_lock_irqsave(&plat_priv->event_lock, flags);
+	WRITE_ONCE(plat_priv->recovery_stopping, true);
+	spin_unlock_irqrestore(&plat_priv->event_lock, flags);
+
 	complete_all(&plat_priv->recovery_complete);
 	complete_all(&plat_priv->rddm_complete);
 	complete_all(&plat_priv->cal_complete);
 	complete_all(&plat_priv->power_up_complete);
 	complete_all(&plat_priv->daemon_connected);
+	/* Permanently reject timer rearm during final device teardown. */
+	cancel_work_sync(&plat_priv->recovery_work);
+	timer_shutdown_sync(&plat_priv->fw_boot_timer);
+}
+
+static void cnss_platform_notifiers_stop(struct cnss_plat_data *plat_priv)
+{
+	if (plat_priv->ipc_notifier_registered) {
+		cnss_plat_ipc_unregister(CNSS_PLAT_IPC_DAEMON_QMI_CLIENT_V01, plat_priv);
+		plat_priv->ipc_notifier_registered = false;
+	}
+	if (plat_priv->reboot_notifier_registered) {
+		unregister_reboot_notifier(&plat_priv->reboot_nb);
+		plat_priv->reboot_notifier_registered = false;
+	}
+}
+
+static void cnss_misc_deinit(struct cnss_plat_data *plat_priv)
+{
+	cnss_fmd_notifier_deinit(plat_priv);
+	cnss_wlan_tsf_stop(plat_priv);
+	cnss_platform_notifiers_stop(plat_priv);
+	cnss_stop_recovery(plat_priv);
 	device_init_wakeup(&plat_priv->plat_dev->dev, false);
-	unregister_reboot_notifier(&plat_priv->reboot_nb);
-	cnss_timer_delete(&plat_priv->fw_boot_timer);
 	wakeup_source_unregister(plat_priv->recovery_ws);
 	cnss_deinit_direct_cx_host_sol_gpio(plat_priv);
 	cnss_deinit_sol_gpio(plat_priv);
@@ -7395,8 +7598,7 @@ static int cnss_get_dev_cfg_node(struct cnss_plat_data *plat_priv)
 {
 	struct device_node *child;
 	u32 id, i;
-	int id_n,  device_identifier_gpio, ret;
-	u8 gpio_value;
+	int id_n, gpio_value, ret;
 
 
 	if (plat_priv->dt_type != CNSS_DTT_CONVERGED)
@@ -7409,9 +7611,9 @@ static int cnss_get_dev_cfg_node(struct cnss_plat_data *plat_priv)
 		return ret;
 	}
 
-	device_identifier_gpio = plat_priv->pinctrl_info.wlan_sw_ctrl_gpio;
-
-	gpio_value = gpio_get_value(device_identifier_gpio);
+	gpio_value = gpiod_get_raw_value(plat_priv->pinctrl_info.wlan_sw_ctrl_desc);
+	if (gpio_value < 0)
+		return gpio_value;
 	cnss_pr_dbg("Value of Device Identifier GPIO: %d\n", gpio_value);
 
 	for_each_available_child_of_node(plat_priv->plat_dev->dev.of_node,
@@ -7947,9 +8149,29 @@ static int cnss_enable_strong_pd(struct cnss_plat_data *plat_priv)
 	return ret;
 }
 
+static void cnss_probe_cleanup(struct cnss_plat_data *plat_priv,
+			       bool bus_initialized, bool debugfs_created)
+{
+	cnss_remove_sysfs(plat_priv);
+	if (debugfs_created)
+		cnss_debugfs_destroy(plat_priv);
+	cnss_fmd_notifier_deinit(plat_priv);
+	cnss_platform_notifiers_stop(plat_priv);
+	cnss_wlan_tsf_stop(plat_priv);
+	cnss_stop_recovery(plat_priv);
+	cnss_event_work_stop(plat_priv);
+	cnss_stop_dev_sol_irq(plat_priv);
+	cnss_cancel_dms_work(plat_priv);
+	cnss_dms_deinit(plat_priv);
+	if (bus_initialized)
+		cnss_bus_deinit(plat_priv);
+	cnss_misc_deinit(plat_priv);
+}
+
 static int cnss_probe(struct platform_device *plat_dev)
 {
 	int ret = 0;
+	bool bus_initialized = false, debugfs_created = false;
 	struct cnss_plat_data *plat_priv;
 	const struct of_device_id *of_id;
 	const struct platform_device_id *device_id;
@@ -8100,21 +8322,15 @@ static int cnss_probe(struct platform_device *plat_dev)
 	if (ret)
 		goto unreg_bus_scale;
 
-	ret = cnss_create_sysfs(plat_priv);
+	mutex_init(&plat_priv->tcdev_lock);
+	INIT_LIST_HEAD(&plat_priv->cnss_tcdev_list);
+	ret = cnss_misc_init(plat_priv);
 	if (ret)
 		goto deinit_event_work;
 
 	ret = cnss_dms_init(plat_priv);
 	if (ret)
-		goto remove_sysfs;
-
-	ret = cnss_debugfs_create(plat_priv);
-	if (ret)
-		goto deinit_dms;
-
-	ret = cnss_misc_init(plat_priv);
-	if (ret)
-		goto destroy_debugfs;
+		goto deinit_misc;
 
 	ret = cnss_wlan_hw_disable_check(plat_priv);
 	if (ret)
@@ -8128,28 +8344,33 @@ static int cnss_probe(struct platform_device *plat_dev)
 		ret = cnss_wlan_device_init(plat_priv);
 		if (ret)
 			goto deinit_misc;
+		bus_initialized = true;
 	} else {
 		cnss_pr_info("WLAN HW Disabled. Defer PCI enumeration\n");
 	}
+	ret = cnss_create_sysfs(plat_priv);
+	if (ret)
+		goto deinit_misc;
+	ret = cnss_debugfs_create(plat_priv);
+	if (ret)
+		goto deinit_misc;
+	debugfs_created = true;
+	ret = cnss_utils_register_status_notifier(CNSS_UTILS_FMD_STATUS,
+						  cnss_fmd_status_update_cb, plat_priv);
+	if (!ret)
+		plat_priv->fmd_notifier_registered = true;
+	else
+		cnss_pr_err("Failed to register FMD notifier: %d\n", ret);
+
 	cnss_register_coex_service(plat_priv);
 	cnss_register_ims_service(plat_priv);
-
-	mutex_init(&plat_priv->tcdev_lock);
-	INIT_LIST_HEAD(&plat_priv->cnss_tcdev_list);
 
 	cnss_pr_info("Platform driver probed successfully.\n");
 
 	return 0;
 
 deinit_misc:
-	cnss_misc_deinit(plat_priv);
-destroy_debugfs:
-	cnss_debugfs_destroy(plat_priv);
-deinit_dms:
-	cnss_cancel_dms_work(plat_priv);
-	cnss_dms_deinit(plat_priv);
-remove_sysfs:
-	cnss_remove_sysfs(plat_priv);
+	cnss_probe_cleanup(plat_priv, bus_initialized, debugfs_created);
 deinit_event_work:
 	cnss_event_work_deinit(plat_priv);
 unreg_bus_scale:
@@ -8200,16 +8421,23 @@ static void cnss_remove(struct platform_device *plat_dev)
 		goto out;
 	}
 
+	cnss_remove_sysfs(plat_priv);
 	plat_priv->audio_iommu_domain = NULL;
 	cnss_genl_exit();
+	cnss_debugfs_destroy(plat_priv);
 	cnss_pm_notifier_deinit(plat_priv);
+	cnss_fmd_notifier_deinit(plat_priv);
+	cnss_platform_notifiers_stop(plat_priv);
+	cnss_wlan_tsf_stop(plat_priv);
+	cnss_stop_recovery(plat_priv);
+	cnss_event_work_stop(plat_priv);
+	cnss_stop_dev_sol_irq(plat_priv);
 	cnss_unregister_ims_service(plat_priv);
 	cnss_unregister_coex_service(plat_priv);
-	cnss_bus_deinit(plat_priv);
-	cnss_misc_deinit(plat_priv);
-	cnss_debugfs_destroy(plat_priv);
 	cnss_cancel_dms_work(plat_priv);
 	cnss_dms_deinit(plat_priv);
+	cnss_bus_deinit(plat_priv);
+	cnss_misc_deinit(plat_priv);
 	cnss_qmi_deinit(plat_priv);
 	cnss_event_work_deinit(plat_priv);
 	cnss_remove_sysfs(plat_priv);

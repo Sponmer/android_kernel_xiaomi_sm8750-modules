@@ -6,8 +6,8 @@
 
 #include <linux/clk.h>
 #include <linux/delay.h>
-#include <linux/of.h>
 #include <linux/gpio/consumer.h>
+#include <linux/of.h>
 #include <linux/of_gpio.h>
 #include <linux/pinctrl/consumer.h>
 #if IS_ENABLED(CONFIG_PINCTRL_MSM) && !IS_ENABLED(CONFIG_PINCTRL_MSM_NO_EXT)
@@ -856,6 +856,31 @@ static inline void cnss_set_wakeup_cap_for_gpios(struct device *dev)
 }
 #endif
 
+static int cnss_get_sw_ctrl_gpio(struct device *dev, const char *con_id,
+				 struct gpio_desc **desc)
+{
+	/*
+	 * Haotian shares the WCN mux with Bluetooth. Even GPIOD_ASIS requests
+	 * switch TLMM to GPIO mode. Leave these optional diagnostic inputs
+	 * unused rather than reading a GPIO without a lifetime reference.
+	 */
+	if (IS_ENABLED(CONFIG_TARGET_PRODUCT_HAOTIAN))
+		return -EOPNOTSUPP;
+
+	if (!*desc) {
+		struct gpio_desc *gpio;
+
+		gpio = devm_gpiod_get_optional(dev, con_id, GPIOD_IN);
+		if (IS_ERR(gpio))
+			return PTR_ERR(gpio);
+		if (!gpio)
+			return -ENOENT;
+		*desc = gpio;
+	}
+
+	return desc_to_gpio(*desc);
+}
+
 int cnss_get_pinctrl(struct cnss_plat_data *plat_priv)
 {
 	int ret = 0;
@@ -954,21 +979,11 @@ int cnss_get_pinctrl(struct cnss_plat_data *plat_priv)
 	}
 
 	if (of_find_property(dev->of_node, SW_CTRL_GPIO, NULL)) {
-		pinctrl_info->sw_ctrl_gpio = of_get_named_gpio(dev->of_node,
-							       SW_CTRL_GPIO,
-							       0);
+		pinctrl_info->sw_ctrl_gpio =
+			cnss_get_sw_ctrl_gpio(dev, SW_CTRL_GPIO_CON_ID,
+					      &pinctrl_info->sw_ctrl_desc);
 		cnss_pr_dbg("Switch control GPIO: %d\n",
 			    pinctrl_info->sw_ctrl_gpio);
-
-		/* Hold reference while in use to ensure GPIO resource
-		 * is not freed by GPIO driver.
-		 */
-		if (IS_ERR_OR_NULL(devm_gpiod_get_optional(dev,
-							   SW_CTRL_GPIO_CON_ID,
-							   GPIOD_IN))) {
-			cnss_pr_dbg("Failed to get sw_ctrl GPIO reference\n");
-			pinctrl_info->sw_ctrl_gpio = -EINVAL;
-		}
 
 		pinctrl_info->sw_ctrl =
 			pinctrl_lookup_state(pinctrl_info->pinctrl,
@@ -989,21 +1004,11 @@ int cnss_get_pinctrl(struct cnss_plat_data *plat_priv)
 	}
 
 	if (of_find_property(dev->of_node, WLAN_SW_CTRL_GPIO, NULL)) {
-		pinctrl_info->wlan_sw_ctrl_gpio = of_get_named_gpio(dev->of_node,
-								    WLAN_SW_CTRL_GPIO,
-								    0);
+		pinctrl_info->wlan_sw_ctrl_gpio =
+			cnss_get_sw_ctrl_gpio(dev, WLAN_SW_CTRL_GPIO_CON_ID,
+					      &pinctrl_info->wlan_sw_ctrl_desc);
 		cnss_pr_dbg("WLAN Switch control GPIO: %d\n",
 			    pinctrl_info->wlan_sw_ctrl_gpio);
-
-		/* Hold reference while in use to ensure GPIO resource
-		 * is not freed by GPIO driver.
-		 */
-		if (IS_ERR_OR_NULL(devm_gpiod_get_optional(dev,
-							   WLAN_SW_CTRL_GPIO_CON_ID,
-							   GPIOD_IN))) {
-			cnss_pr_dbg("Failed to get wlan_sw_ctrl GPIO reference\n");
-			pinctrl_info->wlan_sw_ctrl_gpio = -EINVAL;
-		}
 
 		pinctrl_info->sw_ctrl_wl_cx =
 			pinctrl_lookup_state(pinctrl_info->pinctrl,
@@ -1059,16 +1064,17 @@ int cnss_get_wlan_sw_ctrl(struct cnss_plat_data *plat_priv)
 	pinctrl_info = &plat_priv->pinctrl_info;
 
 	if (of_find_property(dev->of_node, WLAN_SW_CTRL_GPIO, NULL)) {
-		pinctrl_info->wlan_sw_ctrl_gpio = of_get_named_gpio(dev->of_node,
-								    WLAN_SW_CTRL_GPIO,
-								    0);
+		pinctrl_info->wlan_sw_ctrl_gpio =
+			cnss_get_sw_ctrl_gpio(dev, WLAN_SW_CTRL_GPIO_CON_ID,
+					      &pinctrl_info->wlan_sw_ctrl_desc);
 		cnss_pr_dbg("WLAN Switch control GPIO: %d\n",
 			    pinctrl_info->wlan_sw_ctrl_gpio);
 	} else {
 		pinctrl_info->wlan_sw_ctrl_gpio = -EINVAL;
 	}
 
-	return 0;
+	return pinctrl_info->wlan_sw_ctrl_gpio < 0 ?
+		pinctrl_info->wlan_sw_ctrl_gpio : 0;
 }
 
 #define CNSS_XO_CLK_RETRY_COUNT_MAX 5
@@ -2911,17 +2917,17 @@ void cnss_read_gpio_status_on_link_down(struct cnss_plat_data *plat_priv)
 	pinctrl_info = &plat_priv->pinctrl_info;
 
 	/* Read wlan-sw-ctrl GPIO status */
-	if (pinctrl_info->wlan_sw_ctrl_gpio >= 0) {
+	if (pinctrl_info->wlan_sw_ctrl_desc) {
 		wlan_sw_ctrl_status =
-			gpio_get_value(pinctrl_info->wlan_sw_ctrl_gpio);
+			gpiod_get_raw_value(pinctrl_info->wlan_sw_ctrl_desc);
 		cnss_pr_info("wlan-sw-ctrl GPIO(%d) status = %d\n",
 			     pinctrl_info->wlan_sw_ctrl_gpio,
 			     wlan_sw_ctrl_status);
 	}
 
 	/* Read sw-ctrl GPIO status */
-	if (pinctrl_info->sw_ctrl_gpio >= 0) {
-		sw_ctrl_status = gpio_get_value(pinctrl_info->sw_ctrl_gpio);
+	if (pinctrl_info->sw_ctrl_desc) {
+		sw_ctrl_status = gpiod_get_raw_value(pinctrl_info->sw_ctrl_desc);
 		cnss_pr_info("sw-ctrl GPIO(%d) status = %d\n",
 			     pinctrl_info->sw_ctrl_gpio, sw_ctrl_status);
 	}
