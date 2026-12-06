@@ -548,13 +548,14 @@ int ipa_rmnet_ctl_xmit(struct sk_buff *skb)
 			rmnet_ctl_ipa3_ctx->stats.tx_pkt_dropped++;
 			rmnet_ctl_ipa3_ctx->stats.tx_byte_dropped +=
 				skb->len;
-			spin_unlock_irqrestore(&rmnet_ctl_ipa3_ctx->tx_lock,
-				flags);
 			kfree_skb(skb);
-			return 0;
+			ret = 0;
+			goto out;
 		}
 		spin_lock_irqsave(&rmnet_ctl_ipa3_ctx->tx_lock, flags);
 		skb_queue_head(&rmnet_ctl_ipa3_ctx->tx_queue, skb);
+		queue_delayed_work(rmnet_ctl_ipa3_ctx->wq,
+				   &rmnet_ctl_wakeup_work, msecs_to_jiffies(1));
 		ret = 0;
 		goto out;
 	}
@@ -670,8 +671,6 @@ static void apps_rmnet_ctl_tx_complete_notify(void *priv,
 			skb->len;
 		spin_unlock_irqrestore(&rmnet_ctl_ipa3_ctx->tx_lock,
 			flags);
-		kfree_skb(skb);
-		return;
 	}
 
 	atomic_dec(&rmnet_ctl_ipa3_ctx->stats.outstanding_pkts);
