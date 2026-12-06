@@ -8,8 +8,6 @@ def define_target_modules():
             target = target,
             variant = variant,
             registry = video_driver_modules,
-            modules = [
-                "msm_video",
-                "video",
-            ],
+            # Xiaomi Android.mk and the device load list select msm_video.
+            modules = ["msm_video"] if target == "sun" else ["msm_video", "video"],
         )

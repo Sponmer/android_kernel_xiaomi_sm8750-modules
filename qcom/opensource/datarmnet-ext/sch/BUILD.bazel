@@ -1,3 +1,5 @@
+package(default_visibility = ["//vendor/qcom/kernel:__pkg__"])
+
 load(":define_sch.bzl", "define_sch")
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 

@@ -1,3 +1,5 @@
+package(default_visibility = ["//vendor/qcom/kernel:__pkg__"])
+
 load(":define_wlan.bzl", "define_wlan")
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 

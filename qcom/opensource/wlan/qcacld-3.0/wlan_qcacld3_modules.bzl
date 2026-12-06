@@ -2306,10 +2306,9 @@ def _define_module_for_target_variant_chipset(target, variant, chipset):
     chipset_ipaths = _chipset_header_map[chipset]
     hw_ipaths = _hw_header_map[hw]
 
-    deps = ["//vendor/qcom/kernel:all_headers"],
-    })
+    deps = ["//vendor/qcom/kernel:all_headers"]
 
-    kernel_build = "//vendor/qcom/kernel:{}".format(tv),
+    kernel_build = "//vendor/qcom/kernel:{}".format(tv)
 
     ipaths = chipset_ipaths + hw_ipaths + _fixed_ipaths
 
