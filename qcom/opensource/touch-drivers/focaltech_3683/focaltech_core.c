@@ -1541,6 +1541,8 @@ static int fts_irq_read_report(struct fts_ts_data *ts_data)
                               + (touch_buf[FTS_TOUCH_OFF_XL + base] & 0xFF);
                 events[i].y = ((touch_buf[FTS_TOUCH_OFF_ID_YH + base] & 0x0F) << 8)
                               + (touch_buf[FTS_TOUCH_OFF_YL + base] & 0xFF);
+                events[i].x *= ts_data->pdata->super_resolution_factors;
+                events[i].y *= ts_data->pdata->super_resolution_factors;
                 events[i].p = touch_buf[FTS_TOUCH_OFF_PRE + base];
                 events[i].area = touch_buf[FTS_TOUCH_OFF_AREA + base];
             }
