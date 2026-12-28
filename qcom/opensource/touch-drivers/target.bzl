@@ -1,4 +1,4 @@
-load(":xiaomi.bzl", "define_xiaomi_touch")
+load(":xiaomi.bzl", "define_xiaomi_touch", "define_xiaomi_touch_devices")
 load(":touch_modules.bzl", "touch_driver_modules")
 load(":touch_modules_build.bzl", "define_target_variant_modules")
 load(":target_variants.bzl", "get_all_variants")
@@ -23,6 +23,7 @@ def define_vienna(t,v):
 
 def define_sun(t,v):
     define_xiaomi_touch(t, v)
+    define_xiaomi_touch_devices(t, v)
 
 def define_sunvm(t,v):
     define_target_variant_modules(

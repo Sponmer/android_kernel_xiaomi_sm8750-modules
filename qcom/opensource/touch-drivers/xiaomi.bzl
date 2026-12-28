@@ -230,6 +230,7 @@ _XIAOMI_TOUCH_BIXI_O8_DEVICE = struct(
                 "CONFIG_TOUCHSCREEN_SYNA_TCM2_REFLASH",
                 "CONFIG_TOUCHSCREEN_SYNA_TCM2_SYSFS",
                 "CONFIG_TOUCHSCREEN_SYNA_TCM2_TESTING",
+                "TOUCH_SYNA_BOOTLOADER_RECOVERY",
             ],
         ),
         struct(
@@ -249,7 +250,9 @@ _XIAOMI_TOUCH_BIXI_O8_DEVICE = struct(
                 "o8/goodix_sec/goodix_ts_utils.c",
                 "o8/goodix_sec/goodix_xiaomi_driver.c",
             ],
-            extra_defines = [],
+            extra_defines = [
+                "CONFIG_TOUCHSCREEN_GOODIX_BRL_SPI",
+            ],
         ),
     ],
 )
@@ -276,15 +279,17 @@ def _common_deps(target):
         "//kernel/xiaomi/sm8750-modules/qcom/opensource/display-drivers:{}_display_drivers".format(target),
     ]
 
-def define_xiaomi_touch(platform, variant, device = "haotian"):
+def define_xiaomi_touch(platform, variant, device = "haotian", target_prefix = None):
     """Define Xiaomi touch core and IC submodules for a SM8750 device."""
     if device not in _XIAOMI_TOUCH_DEVICES:
         fail("Unknown Xiaomi touch device: {}".format(device))
 
     profile = _XIAOMI_TOUCH_DEVICES[device]
     headers = native.glob(profile.hdr_globs)
-    target = "{}_{}".format(platform, variant)
-    deps = _common_deps(target)
+    kernel_target = "{}_{}".format(platform, variant)
+    name_prefix = target_prefix if target_prefix != None else platform
+    target = "{}_{}".format(name_prefix, variant)
+    deps = _common_deps(kernel_target)
 
     core_target = "{}_xiaomi_touch".format(target)
     ddk_submodule(
@@ -314,7 +319,12 @@ def define_xiaomi_touch(platform, variant, device = "haotian"):
 
     ddk_module(
         name = "{}_touch_modules".format(target),
-        kernel_build = "//kernel/xiaomi/sm8750:{}".format(target),
+        kernel_build = "//kernel/xiaomi/sm8750:{}".format(kernel_target),
         visibility = ["//visibility:public"],
         deps = submodule_deps,
     )
+
+def define_xiaomi_touch_devices(platform, variant):
+    """Define per-device Xiaomi touch module targets for all SM8750 devices."""
+    for device in sorted(_XIAOMI_TOUCH_DEVICES.keys()):
+        define_xiaomi_touch(platform, variant, device = device, target_prefix = device)
