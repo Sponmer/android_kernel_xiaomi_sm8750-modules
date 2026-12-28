@@ -1,18 +1,19 @@
 # Select the Xiaomi stack explicitly to avoid building the generic CLO providers.
 ifeq ($(CONFIG_XIAOMI_TOUCH_EXTERNAL),y)
 # SPDX-License-Identifier: GPL-2.0-only
-# Use an explicitly selected external stack; the in-tree provider must be off.
-ifneq ($(filter y m,$(CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE) $(CONFIG_TOUCHSCREEN_SYNA_TCM2) $(CONFIG_TOUCHSCREEN_GOODIX_BRL_9916K)),)
-$(error Disable in-tree Xiaomi touch drivers before building the external stack)
-endif
-ifneq ($(filter y,$(CONFIG_XIAOMI_TOUCH_SYNA_TCM2) $(CONFIG_XIAOMI_TOUCH_GOODIX_9916K)),)
+ifneq ($(filter y,$(CONFIG_XIAOMI_TOUCH_SYNA_TCM2) $(CONFIG_XIAOMI_TOUCH_GOODIX_9916K) $(CONFIG_XIAOMI_TOUCH_FOCALTECH_3685G) $(CONFIG_XIAOMI_TOUCH_NT36532) $(CONFIG_XIAOMI_TOUCH_BIXI_O8)),)
 $(error External Xiaomi controller selections must be m, not y)
 endif
+export TOUCHFEATURE_ROOT := $(abspath $(src)/xiaomi)
+subdir-ccflags-y += -I$(src)/xiaomi
 subdir-ccflags-y += -DTOUCH_THP_SUPPORT -DTOUCH_FOD_SUPPORT
 subdir-ccflags-y += -DTOUCH_KNOCK_SUPPORT -DTOUCH_SENSORHUB_SUPPORT
 obj-m += xiaomi/
 obj-$(CONFIG_XIAOMI_TOUCH_SYNA_TCM2) += o2/
 obj-$(CONFIG_XIAOMI_TOUCH_GOODIX_9916K) += goodix_9916k/
+obj-$(CONFIG_XIAOMI_TOUCH_FOCALTECH_3685G) += focaltech_3685g/
+obj-$(CONFIG_XIAOMI_TOUCH_NT36532) += nt36532/
+obj-$(CONFIG_XIAOMI_TOUCH_BIXI_O8) += o8/syna_tcm2_pri/ o8/goodix_sec/
 else
 
 KDIR := $(TOP)/kernel_platform/common
