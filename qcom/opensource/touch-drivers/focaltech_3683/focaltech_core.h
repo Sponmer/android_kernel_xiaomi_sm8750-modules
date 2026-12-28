@@ -722,6 +722,7 @@ int fts_bus_init(struct fts_ts_data *ts_data);
 int fts_bus_exit(struct fts_ts_data *ts_data);
 int fts_spi_transfer_direct(u8 *writebuf, u32 writelen, u8 *readbuf, u32 readlen);
 int fts_enable_touch_raw(int en);
+int fts_apply_raw_mode(void);
 int fts_get_x_resolution(void);
 int fts_get_y_resolution(void);
 int fts_get_rx_num(void);

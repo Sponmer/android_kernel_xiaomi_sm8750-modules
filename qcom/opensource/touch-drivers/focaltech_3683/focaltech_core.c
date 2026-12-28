@@ -3480,6 +3480,45 @@ int fts_enable_touch_raw(int en)
     return ret;
 }
 
+static DEFINE_MUTEX(fts_raw_mode_mutex);
+static bool raw_mode = true;
+static bool fts_raw_mode_ready;
+
+int fts_apply_raw_mode(void)
+{
+    int ret;
+
+    mutex_lock(&fts_raw_mode_mutex);
+    fts_raw_mode_ready = true;
+    ret = fts_enable_touch_raw(raw_mode);
+    mutex_unlock(&fts_raw_mode_mutex);
+
+    return ret;
+}
+
+static int fts_raw_mode_set(const char *val, const struct kernel_param *kp)
+{
+    int ret;
+
+    mutex_lock(&fts_raw_mode_mutex);
+    ret = param_set_bool(val, kp);
+    if (!ret && fts_raw_mode_ready) {
+        ret = fts_enable_touch_raw(raw_mode);
+        if (ret > 0)
+            ret = 0;
+    }
+    mutex_unlock(&fts_raw_mode_mutex);
+
+    return ret;
+}
+
+static const struct kernel_param_ops fts_raw_mode_ops = {
+    .set = fts_raw_mode_set,
+    .get = param_get_bool,
+};
+module_param_cb(raw_mode, &fts_raw_mode_ops, &raw_mode, 0644);
+MODULE_PARM_DESC(raw_mode, "Send raw frames to userspace instead of touch points");
+
 /* some type has not been achieve */
 static int fts_touch_doze_analysis(int value)
 {

@@ -2110,7 +2110,7 @@ static void fts_fwupg_work(struct work_struct *work)
     // if update firmware it is unable to write tp_hal_version, so move to probe
     // fts_init_xiaomi_touchfeature_v3(fts_data);
     /* open report_switch */
-    fts_enable_touch_raw(1);
+    fts_apply_raw_mode();
 
     if (upg->ts_data->lockdown_info[0] == 0x0 && upg->ts_data->lockdown_info[1] == 0x0) {
         FTS_INFO("get lockdown again");
