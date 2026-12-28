@@ -252,6 +252,24 @@ CREATE_ATTR(gesture_single_tap_state,
 			{ return snprintf(buf, PAGE_SIZE, "%d\n", 1); },
 			{ return count; });
 
+static int bump_sample_rate_enabled;
+CREATE_ATTR(bump_sample_rate, {
+		return snprintf(buf, PAGE_SIZE, "%d\n", bump_sample_rate_enabled);
+	},
+	{
+		int input;
+
+		if (kstrtoint(buf, 10, &input))
+			return -EINVAL;
+
+		bump_sample_rate_enabled = !!input;
+		add_common_data_to_buf(TOUCH_ID, SET_CUR_VALUE,
+				THP_FORCE_H_Report_Rate, 1,
+				&bump_sample_rate_enabled);
+
+		return count;
+	});
+
 CREATE_ATTR(panel_vendor, {
 		xiaomi_touch_driver_param_t *xiaomi_touch_driver_param = get_xiaomi_touch_driver_param(TOUCH_ID);
 		return (xiaomi_touch_driver_param && xiaomi_touch_driver_param->hardware_operation.panel_vendor_read) ?
@@ -702,6 +720,7 @@ static struct attribute *touch_attr_group[] = {
 	&dev_attr_gesture_double_tap_state.attr,
 	&dev_attr_gesture_single_tap_enabled.attr,
 	&dev_attr_gesture_single_tap_state.attr,
+	&dev_attr_bump_sample_rate.attr,
 #ifdef TOUCH_STYLUS_SUPPORT
 	&dev_attr_pen_connect_strategy.attr,
 #endif
