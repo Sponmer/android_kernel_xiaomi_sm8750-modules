@@ -11,6 +11,27 @@
 
 #define PRI_TOUCH_ID	(0)
 
+/* Map MiCode bixi-v-oss legacy TOUCH_* / DATA_MODE_* aliases */
+#define TOUCH_0		0
+#define TOUCH_1		1
+#define TOUCH_2		2
+#define TOUCH_3		3
+#define TOUCH_4		4
+#define TOUCH_5		5
+#define DATA_MODE_0	Touch_Game_Mode
+#define DATA_MODE_3	Touch_Tolerance
+#define DATA_MODE_5	Touch_Tap_Stability
+#define DATA_MODE_7	Touch_Edge_Filter
+#define DATA_MODE_8	Touch_Panel_Orientation
+#define DATA_MODE_30	Touch_Wakeup_Enable
+#define DATA_MODE_35	Touch_Mode_NUM
+#define DATA_MODE_48	(TOUCH_MOTION_BASE + 2)
+#define DATA_MODE_49	(TOUCH_MOTION_BASE + 3)
+#define DATA_MODE_50	(TOUCH_MOTION_BASE + 4)
+#define DATA_MODE_51	(TOUCH_MOTION_BASE + 5)
+#define DATA_MODE_52	(TOUCH_MOTION_BASE + 6)
+#define DATA_MODE_62	(Touch_GAMETURBOTOOL_BASE + 102)
+
 struct synaptics_config_info {
 	u8 tp_vendor;
 	const char *synaptics_cfg_name;

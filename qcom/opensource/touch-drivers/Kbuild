@@ -8,6 +8,9 @@ export TOUCHFEATURE_ROOT := $(abspath $(src)/xiaomi)
 subdir-ccflags-y += -I$(src)/xiaomi
 subdir-ccflags-y += -DTOUCH_THP_SUPPORT -DTOUCH_FOD_SUPPORT
 subdir-ccflags-y += -DTOUCH_KNOCK_SUPPORT -DTOUCH_SENSORHUB_SUPPORT
+ifeq ($(CONFIG_XIAOMI_TOUCH_BIXI_O8),m)
+subdir-ccflags-y += -DFLIP_STATE
+endif
 obj-m += xiaomi/
 obj-$(CONFIG_XIAOMI_TOUCH_SYNA_TCM2) += o2/
 obj-$(CONFIG_XIAOMI_TOUCH_GOODIX_9916K) += goodix_9916k/

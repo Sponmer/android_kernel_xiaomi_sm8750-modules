@@ -201,6 +201,7 @@ _XIAOMI_TOUCH_BIXI_O8_DEVICE = struct(
     common_defines = [
         # keep sorted
         "CONFIG_TRUSTED_TOUCH",
+        "FLIP_STATE",
         "TOUCH_FOD_SUPPORT",
         "TOUCH_KNOCK_SUPPORT",
         "TOUCH_SPI_CS_CLK_DELAY",

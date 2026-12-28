@@ -4651,6 +4651,7 @@ static const struct file_operations pen_hopping_frequency_ops = {
 	.owner = THIS_MODULE,
 	.write = pen_hopping_write,
 };
+#endif
 
 static void nvt_resume_work(struct work_struct *work)
 {
@@ -4697,8 +4698,6 @@ err_pinctrl_get:
 	nvt_data->ts_pinctrl = NULL;
 	return retval;
 }
-
-#endif
 
 
 /*******************************************************

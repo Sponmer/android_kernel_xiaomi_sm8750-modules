@@ -38,8 +38,91 @@
 
 #define CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
 #ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
-#include "../../xiaomi/xiaomi_touch.h"
+#include "../xiaomi/xiaomi_touch.h"
 #include <linux/power_supply.h>
+
+/* Map MiCode piano-w-oss legacy DATA_MODE_* aliases */
+#define DATA_MODE_0	Touch_Game_Mode
+#define DATA_MODE_1	Touch_Active_MODE
+#define DATA_MODE_2	Touch_UP_THRESHOLD
+#define DATA_MODE_3	Touch_Tolerance
+#define DATA_MODE_4	Touch_Aim_Sensitivity
+#define DATA_MODE_5	Touch_Tap_Stability
+#define DATA_MODE_6	Touch_Expert_Mode
+#define DATA_MODE_7	Touch_Edge_Filter
+#define DATA_MODE_8	Touch_Panel_Orientation
+#define DATA_MODE_12	Touch_Resist_RF
+#define DATA_MODE_13	Touch_Idle_Time
+#define DATA_MODE_14	Touch_Doubletap_Mode
+#define DATA_MODE_15	Touch_Grip_Mode
+#define DATA_MODE_19	Touch_Power_Status
+#define DATA_MODE_20	Touch_Stylus_Enable
+#define DATA_MODE_22	Touch_Stylus_Hopping_Mode
+#define DATA_MODE_24	Touch_Stylus_Quick_Note_Mode
+#define DATA_MODE_27	Touch_Suspend
+#define DATA_MODE_29	Touch_Stylus_Sleep_Status
+#define DATA_MODE_33	Touch_Stylus_Gamemode_Enable
+#define DATA_MODE_35	Touch_Mode_NUM
+#define DATA_MODE_46	(TOUCH_MOTION_BASE + 4)
+#define DATA_MODE_53	THP_CMD_BASE
+#define DATA_MODE_55	(THP_CMD_BASE + 2)
+#define DATA_MODE_56	(THP_CMD_BASE + 3)
+#define DATA_MODE_57	(THP_CMD_BASE + 4)
+#define DATA_MODE_63	(THP_CMD_BASE + 10)
+#define DATA_MODE_64	(THP_CMD_BASE + 11)
+#define DATA_MODE_124	THP_IDLE_BASALINE_UPDATE
+#define DATA_MODE_142	THP_HAL_STYLUS_ACTIVE
+#define DATA_MODE_143	THP_ENABLE_WRITE_THP_TIME
+
+/* Map MiCode piano-w-oss IC_MODE_0..44 aliases to THP_IC_CMD_BASE + (N + 1) */
+#define IC_MODE_0	(THP_IC_CMD_BASE + 1)
+#define IC_MODE_1	(THP_IC_CMD_BASE + 2)
+#define IC_MODE_2	(THP_IC_CMD_BASE + 3)
+#define IC_MODE_3	(THP_IC_CMD_BASE + 4)
+#define IC_MODE_4	(THP_IC_CMD_BASE + 5)
+#define IC_MODE_5	(THP_IC_CMD_BASE + 6)
+#define IC_MODE_6	(THP_IC_CMD_BASE + 7)
+#define IC_MODE_7	(THP_IC_CMD_BASE + 8)
+#define IC_MODE_8	(THP_IC_CMD_BASE + 9)
+#define IC_MODE_9	(THP_IC_CMD_BASE + 10)
+#define IC_MODE_10	(THP_IC_CMD_BASE + 11)
+#define IC_MODE_11	(THP_IC_CMD_BASE + 12)
+#define IC_MODE_12	(THP_IC_CMD_BASE + 13)
+#define IC_MODE_13	(THP_IC_CMD_BASE + 14)
+#define IC_MODE_14	(THP_IC_CMD_BASE + 15)
+#define IC_MODE_15	(THP_IC_CMD_BASE + 16)
+#define IC_MODE_16	(THP_IC_CMD_BASE + 17)
+#define IC_MODE_17	(THP_IC_CMD_BASE + 18)
+#define IC_MODE_18	(THP_IC_CMD_BASE + 19)
+#define IC_MODE_19	(THP_IC_CMD_BASE + 20)
+#define IC_MODE_20	(THP_IC_CMD_BASE + 21)
+#define IC_MODE_21	(THP_IC_CMD_BASE + 22)
+#define IC_MODE_22	(THP_IC_CMD_BASE + 23)
+#define IC_MODE_23	(THP_IC_CMD_BASE + 24)
+#define IC_MODE_24	(THP_IC_CMD_BASE + 25)
+#define IC_MODE_25	(THP_IC_CMD_BASE + 26)
+#define IC_MODE_26	(THP_IC_CMD_BASE + 27)
+#define IC_MODE_27	(THP_IC_CMD_BASE + 28)
+#define IC_MODE_28	(THP_IC_CMD_BASE + 29)
+#define IC_MODE_29	(THP_IC_CMD_BASE + 30)
+#define IC_MODE_30	(THP_IC_CMD_BASE + 31)
+#define IC_MODE_31	(THP_IC_CMD_BASE + 32)
+#define IC_MODE_32	(THP_IC_CMD_BASE + 33)
+#define IC_MODE_33	(THP_IC_CMD_BASE + 34)
+#define IC_MODE_34	(THP_IC_CMD_BASE + 35)
+#define IC_MODE_35	(THP_IC_CMD_BASE + 36)
+#define IC_MODE_36	(THP_IC_CMD_BASE + 37)
+#define IC_MODE_37	(THP_IC_CMD_BASE + 38)
+#define IC_MODE_38	(THP_IC_CMD_BASE + 39)
+#define IC_MODE_39	(THP_IC_CMD_BASE + 40)
+#define IC_MODE_40	(THP_IC_CMD_BASE + 41)
+#define IC_MODE_41	(THP_IC_CMD_BASE + 42)
+#define IC_MODE_42	(THP_IC_CMD_BASE + 43)
+#define IC_MODE_43	(THP_IC_CMD_BASE + 44)
+#define IC_MODE_44	(THP_IC_CMD_BASE + 45)
+#define GESTURE_STYLUS_SINGLETAP_EVENT	0x08
+#define GESTURE_PAD_SINGLETAP_EVENT	0x10
+#define XIAOMI_DATA_MODE_27		XIAOMI_TOUCH_SUSPEND
 #endif
 
 #ifdef CONFIG_DRM_PANEL

@@ -2240,7 +2240,7 @@ static int testing_copy_rawshift_diff_to_output(enum tcm_test_code testcode)
 	unsigned int output_size;
 	unsigned int rows;
 	unsigned int cols;
-	short *rawdiff;
+	short *rawdiff = NULL;
 	struct tcm_application_info *app_info;
  
 	app_info = &g_tcm_ptr->tcm_dev->app_info;

@@ -2,6 +2,21 @@
 #define __GOODIX_XIAOMI_DRIVER_H__
 
 #define SEC_TOUCH_ID	(1)
+
+/* Map MiCode bixi-v-oss legacy TOUCH_* / DATA_MODE_* aliases */
+#define TOUCH_0		0
+#define TOUCH_1		1
+#define TOUCH_2		2
+#define TOUCH_3		3
+#define TOUCH_4		4
+#define TOUCH_5		5
+#define TOUCH_6		6
+#define TOUCH_7		7
+#define TOUCH_8		8
+#define TOUCH_9		9
+#define DATA_MODE_8	Touch_Panel_Orientation
+#define DATA_MODE_30	Touch_Wakeup_Enable
+#define DATA_MODE_35	Touch_Mode_NUM
 #define GTP_RESULT_INVALID				0
 #define GTP_RESULT_FAIL					1
 #define GTP_RESULT_PASS					2
