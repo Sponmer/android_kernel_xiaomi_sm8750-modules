@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 ccflags-y += -DTOUCH_FOD_SUPPORT -DTOUCH_THP_SUPPORT -DTOUCH_KNOCK_SUPPORT
+ccflags-$(CONFIG_TARGET_PRODUCT_ANNIBALE) += -DGOODIX_9916K_PROJECT_ANNIBALE
 ccflags-y += -I$(src)
 obj-$(CONFIG_XIAOMI_TOUCH_GOODIX_9916K) += goodix_core.o
 goodix_core-y := goodix_brl_i2c.o goodix_brl_spi.o goodix_ts_core.o \

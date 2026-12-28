@@ -265,6 +265,10 @@ _XIAOMI_TOUCH_DEVICES = {
     "xuanyuan": _XIAOMI_TOUCH_SYNA_TCM2_DEVICE,
 }
 
+_XIAOMI_TOUCH_DEVICE_EXTRA_DEFINES = {
+    "annibale": ["GOODIX_9916K_PROJECT_ANNIBALE"],
+}
+
 def _common_deps(target):
     return [
         "//kernel/xiaomi/sm8750:all_headers",
@@ -293,6 +297,7 @@ def define_xiaomi_touch(platform, variant, device = "haotian"):
         deps = deps,
     )
 
+    device_defines = _XIAOMI_TOUCH_DEVICE_EXTRA_DEFINES.get(device, [])
     submodule_deps = [":" + core_target]
     for ic in profile.ic_modules:
         ic_target = "{}_{}".format(target, ic.name)
@@ -302,7 +307,7 @@ def define_xiaomi_touch(platform, variant, device = "haotian"):
             srcs = ic.srcs,
             hdrs = headers,
             includes = profile.includes,
-            local_defines = profile.common_defines + ic.extra_defines,
+            local_defines = profile.common_defines + ic.extra_defines + device_defines,
             deps = deps,
         )
         submodule_deps.append(":" + ic_target)
