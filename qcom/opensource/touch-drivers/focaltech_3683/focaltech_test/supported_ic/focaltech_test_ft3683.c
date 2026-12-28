@@ -1,52 +1,43 @@
 /************************************************************************
-* Copyright (c) 2012-2021, Focaltech Systems (R), All Rights Reserved.
-*
-* File Name: Focaltech_test_ft5883.c
-*
-* Author: Focaltech Driver Team
-*
-* Created: 2021-08-16
-*
-* Abstract:
-*
-************************************************************************/
+ * Copyright (c) 2012-2021, Focaltech Systems (R), All Rights Reserved.
+ *
+ * File Name: Focaltech_test_ft5672.c
+ *
+ * Author: Focaltech Driver Team
+ *
+ * Created: 2021-08-16
+ *
+ * Abstract:
+ *
+ ************************************************************************/
 
 /*****************************************************************************
-* included header files
-*****************************************************************************/
+ * included header files
+ *****************************************************************************/
 #include "../focaltech_test.h"
 
 /*****************************************************************************
-* private constant and macro definitions using #define
-*****************************************************************************/
-#define MAX_RAW_CNT                     5
+ * private constant and macro definitions using #define
+ *****************************************************************************/
 
 /*****************************************************************************
-* Static function
-*****************************************************************************/
+ * Static function
+ *****************************************************************************/
 
 static int short_test_ch_to_all(
-    struct fts_test *tdata, int *res, int *res_offset, u8 *ab_ch, bool *result)
+    struct fts_test *tdata, int *res, u8 *ab_ch, bool *result)
 {
     int ret = 0;
     int i = 0;
     int min_cc = tdata->ic.mc_sc.thr.basic.short_cc;
-    int ch_num = tdata->sc_node.tx_num + tdata->sc_node.rx_num + 1;
+    int ch_num = tdata->sc_node.tx_num + tdata->sc_node.rx_num;
     int byte_num = ch_num * 2;
     u8 ab_ch_num = 0;
     int temp = 0;
-    bool is_ch_pass = true;
     struct item_error_result *error_result = &tdata->short_error_result;
 
     FTS_TEST_DBG("short test:channel to all other\n");
-    /*get resistance data*/
-    ret = short_get_adc_data_mc(TEST_RETVAL_AA, byte_num, &res_offset[0], \
-                                FACTROY_REG_SHORT2_OFFSET);
-    if (ret < 0) {
-        FTS_TEST_SAVE_ERR("get weak short offset data fail,ret:%d\n", ret);
-        return ret;
-    }
-
+    /* get resistance data */
     ret = short_get_adc_data_mc(TEST_RETVAL_AA, byte_num, &res[0], \
                                 FACTROY_REG_SHORT2_CA);
     error_result->error_data_cnt = 0;
@@ -58,25 +49,15 @@ static int short_test_ch_to_all(
     *result = true;
     for (i = 0; i < ch_num; i++) {
         temp = res[i];
-        is_ch_pass = true;
-        if (res[i] - res_offset[i] > 3133) {
+        if ((212 - ((temp * 250 / 2047) + 40)) == 0) {
+            res[i] = 50000;
+            continue;
+        }
+        res[i] = fts_abs(((temp * 25 / 2047 + 4) * 2005) / (212 - ((temp * 250 / 2047) + 40)));
+        if (res[i] < min_cc) {
             ab_ch_num++;
             ab_ch[ab_ch_num] = i;
             *result = false;
-            is_ch_pass = false;
-        } else if (res[i] - res_offset[i] != 2633) {
-            res[i] = fts_abs((res[i] - res_offset[i]) * 200 / (2633 - (res[i] - res_offset[i])));
-            if (res[i] < min_cc) {
-                ab_ch_num++;
-                ab_ch[ab_ch_num] = i;
-                *result = false;
-                is_ch_pass = false;
-            }
-        } else {
-            res[i] = 99999;
-        }
-
-        if (!is_ch_pass) {
             error_result->error_data[error_result->error_data_cnt].col = i;
             error_result->error_data[error_result->error_data_cnt].row = i;
             error_result->error_data[error_result->error_data_cnt].cur = temp;
@@ -98,48 +79,7 @@ static int short_test_ch_to_all(
     return 0;
 }
 
-static int get_rawdata_ft5883(struct fts_test *tdata, int *raw)
-{
-    int ret = 0;
-    int i = 0;
-    int j = 0;
-    int *t_raw = NULL;
-
-    if (!tdata || !raw) {
-        FTS_TEST_SAVE_ERR("tdata/raw is null");
-        return -EINVAL;
-    }
-
-    t_raw = fts_malloc(tdata->node.node_num * sizeof(int));
-    if (!t_raw) {
-        FTS_TEST_SAVE_ERR("memory malloc fails");
-        return -ENOMEM;
-    }
-
-    memset(raw, 0, tdata->node.node_num * sizeof(int));
-    for (i = 0; i < MAX_RAW_CNT; i++) {
-        ret = get_rawdata(t_raw);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get rawdata fail,ret=%d\n", ret);
-            fts_free(t_raw);
-            return ret;
-        }
-
-        for (j = 0; j < tdata->node.node_num; j++) {
-            raw[j] += t_raw[j];
-        }
-    }
-
-    for (j = 0; j < tdata->node.node_num; j++) {
-        raw[j] /= MAX_RAW_CNT;
-    }
-
-    fts_free(t_raw);
-    return 0;
-}
-
-
-static int get_cb_ft5883(int *cb_buf, int byte_num, bool is_cf)
+static int get_cb_ft5672(int *cb_buf, int byte_num, bool is_cf)
 {
     int ret = 0;
     int i = 0;
@@ -150,15 +90,11 @@ static int get_cb_ft5883(int *cb_buf, int byte_num, bool is_cf)
         return -EINVAL;
     }
 
-    fts_test_write_reg(DEVIDE_MODE_ADDR, 0x40);
-    sys_delay(10);
-
     ret = fts_test_write_reg(FACTORY_REG_MC_SC_CB_H_ADDR_OFF, 0);
     if (ret < 0) {
         FTS_TEST_SAVE_ERR("write cb_h addr offset fail\n");
         return ret;
     }
-
 
     ret = fts_test_write_reg(FACTORY_REG_MC_SC_CB_ADDR_OFF, 0);
     if (ret < 0) {
@@ -182,88 +118,19 @@ static int get_cb_ft5883(int *cb_buf, int byte_num, bool is_cf)
     return 0;
 }
 
-static int ft5883_read_rawdata(
-    struct fts_test *tdata,
-    u8 off_addr,
-    u8 off_val,
-    u8 rawdata_addr,
-    int byte_num,
-    int *data)
-{
-    int ret = 0;
-
-    /* set line addr or rawdata start addr */
-    ret = fts_test_write_reg(off_addr, off_val);
-    if (ret < 0) {
-        FTS_TEST_SAVE_ERR("wirte line/start addr fail\n");
-        return ret;
-    }
-
-    if (tdata->func->raw_u16)
-        ret = read_mass_data_u16(rawdata_addr, byte_num, data);
-    else
-        ret = read_mass_data(rawdata_addr, byte_num, data);
-    if (ret < 0) {
-        FTS_TEST_SAVE_ERR("read rawdata fail\n");
-        return ret;
-    }
-
-    return 0;
-}
-
-static int get_rawdata_mc_sc_ft5883(enum wp_type wp, int *data, int byte_num)
-{
-    int ret = 0;
-    u8 val = 0;
-    u8 addr = 0;
-    u8 rawdata_addr = 0;
-    struct fts_test *tdata = fts_ftest;
-
-    if ((NULL == tdata) || (NULL == tdata->func)) {
-        FTS_TEST_SAVE_ERR("test/func is null\n");
-        return -EINVAL;
-    }
-
-    addr = FACTORY_REG_LINE_ADDR;
-    rawdata_addr = FACTORY_REG_RAWDATA_ADDR_MC_SC;
-    if (WATER_PROOF_ON == wp) {
-        val = 0xAC;
-    } else if (WATER_PROOF_OFF == wp) {
-        val = 0xAB;
-    } else if (HIGH_SENSITIVITY == wp) {
-        val = 0xA0;
-    } else if (HOV == wp) {
-        val = 0xA1;
-    } else if (NORMAL_DIFF == wp) {
-        val = 0xA2;
-    }
-
-    ret = ft5883_read_rawdata(tdata, addr, val, rawdata_addr, byte_num, data);
-    if (ret < 0) {
-        FTS_TEST_SAVE_ERR("read rawdata fail\n");
-        return ret;
-    }
-
-    return 0;
-}
-
 static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
 {
     int ret = 0;
     int i = 0;
     u8 wc_sel = 0;
     u8 hc_sel = 0;
-    u8 sdt_mode = 0;
-    u8 hybrid_mode = 0;
-    u8 normal_diff_mode = 0;
+    u8 hov_high = 0;
     u8 scap_gcb_tx = 0;
     u8 scap_gcb_rx = 0;
     int byte_num = tdata->sc_node.node_num;
     bool tmp_result = false;
     bool tmp2_result = false;
     bool tmp3_result = false;
-    bool tmp4_result = false;
-    bool tmp5_result = false;
     bool fw_wp_check = false;
     bool tx_check = false;
     bool rx_check = false;
@@ -272,18 +139,12 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
     struct mc_sc_threshold *thr = &tdata->ic.mc_sc.thr;
     struct item_error_result *error_result = &tdata->cb_on_error_result;
     struct item_error_result *error2_result = &tdata->cb_off_error_result;
-    struct item_error_result *error3_result = &tdata->cb_sdt_error_result;
-    struct item_error_result *error4_result = &tdata->cb_hybrid_error_result;
-    struct item_error_result *error5_result = &tdata->cb_normal_diff_error_result;
-    int temp_byte_num = 0;
 
     FTS_TEST_FUNC_ENTER();
     if (!thr->scap_cb_on_min || !thr->scap_cb_on_max
         || !thr->scap_cb_off_min || !thr->scap_cb_off_max
-        || !thr->scap_cb_sdt_min || !thr->scap_cb_sdt_max
-        || !thr->scap_cb_hybrid_min || !thr->scap_cb_hybrid_max
-        || !thr->scap_cb_normal_diff_min || !thr->scap_cb_normal_diff_max) {
-        FTS_TEST_SAVE_ERR("scap_cb_on/off/sdt/hybrid/normal_diff_min/max is null\n");
+        || !thr->scap_cb_hi_min || !thr->scap_cb_hi_max) {
+        FTS_TEST_SAVE_ERR("scap_cb_on/off/hi_min/max is null\n");
         ret = -EINVAL;
         return ret;
     }
@@ -305,12 +166,6 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
     fts_ftest->result_cb_on_min = 0xffff;
     fts_ftest->result_cb_off_max = 0;
     fts_ftest->result_cb_off_min = 0xffff;
-    fts_ftest->result_cb_sdt_max = 0;
-    fts_ftest->result_cb_sdt_min = 0xffff;
-    fts_ftest->result_cb_hybrid_max = 0;
-    fts_ftest->result_cb_hybrid_min = 0xffff;
-    fts_ftest->result_cb_normal_diff_max = 0;
-    fts_ftest->result_cb_normal_diff_min = 0xffff;
 
     /* water proof on check */
     tmp_result = true;
@@ -332,7 +187,7 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
             return ret;
         }
 
-        ret = get_cb_ft5883(scb_tmp, byte_num, false);
+        ret = get_cb_ft5672(scb_tmp, byte_num, false);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("read sc_cb fail,ret=%d\n", ret);
             return ret;
@@ -349,8 +204,8 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
             FTS_TEST_SAVE_ERR("read GCB_TX fail,ret=%d\n", ret);
             return ret;
         }
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num] = scap_gcb_rx;
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num * 2] = scap_gcb_tx;
+        scb_tmp[tdata->sc_node.node_num] = scap_gcb_rx;
+        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num] = scap_gcb_tx;
 
         /* show Scap CB */
         FTS_TEST_SAVE_INFO("scap_cb in waterproof on mode:\n");
@@ -374,9 +229,7 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
                 if ((scb_tmp[i] < thr->scap_cb_on_min[i]) ||
                     (scb_tmp[i] > thr->scap_cb_on_max[i])) {
                     FTS_TEST_SAVE_ERR("test fail,CH%d=%5d,range=(%5d,%5d)\n",
-                                      i + 1, scb_tmp[i],
-                                      thr->scap_cb_on_min[i],
-                                      thr->scap_cb_on_max[i]);
+                                      i + 1, scb_tmp[i], thr->scap_cb_on_min[i], thr->scap_cb_on_max[i]);
                     error_result->error_data[error_result->error_data_cnt].col = i + 1;
                     error_result->error_data[error_result->error_data_cnt].cur = scb_tmp[i];
                     error_result->error_data[error_result->error_data_cnt].min = thr->scap_cb_on_min[i];
@@ -405,7 +258,7 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
             tmp_result = false;
         }
 
-        scb_cnt += (tdata->sc_node.node_num + tdata->sc_node.rx_num) * 2;
+        scb_cnt += tdata->sc_node.node_num * 2;
     }
 
     /* water proof off check */
@@ -427,8 +280,8 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
             FTS_TEST_SAVE_ERR("wait state update fail\n");
             return ret;
         }
-        fts_test_write_reg(0x00, 0x40);
-        ret = get_cb_ft5883(scb_tmp, byte_num, false);
+
+        ret = get_cb_ft5672(scb_tmp, byte_num, false);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("read sc_cb fail,ret=%d\n", ret);
             return ret;
@@ -445,8 +298,8 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
             FTS_TEST_SAVE_ERR("read GCB_TX fail,ret=%d\n", ret);
             return ret;
         }
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num] = scap_gcb_rx;
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num * 2] = scap_gcb_tx;
+        scb_tmp[tdata->sc_node.node_num] = scap_gcb_rx;
+        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num] = scap_gcb_tx;
 
         /* show Scap CB */
         FTS_TEST_SAVE_INFO("scap_cb in waterproof off mode:\n");
@@ -497,18 +350,13 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
             tmp2_result = false;
         }
 
-        scb_cnt += (tdata->sc_node.node_num + tdata->sc_node.rx_num) * 2;
+        scb_cnt += tdata->sc_node.node_num * 2;
     }
 
-    /*sdt mode*/
+    /* high mode */
     tmp3_result = true;
-    sdt_mode = (hc_sel & 0x03);
-    if ((thr->basic.scap_cb_sdt_check && sdt_mode) && (sdt_mode != 0x01)) {
-        if (sdt_mode == 0x02) {
-            temp_byte_num = tdata->sc_node.rx_num;
-        } else {
-            temp_byte_num = tdata->sc_node.rx_num * 2;
-        }
+    hov_high = (hc_sel & 0x03);
+    if (thr->basic.scap_cb_hi_check && hov_high) {
         tdata->csv_item_cnt += 2;
         tdata->csv_item_scb |= 0x04;
         scb_tmp = scap_cb + scb_cnt;
@@ -525,7 +373,7 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
             return ret;
         }
 
-        ret = get_cb_ft5883(scb_tmp, temp_byte_num, false);
+        ret = get_cb_ft5672(scb_tmp, byte_num, false);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("read sc_cb fail,ret=%d\n", ret);
             return ret;
@@ -542,264 +390,56 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
             FTS_TEST_SAVE_ERR("read GCB_TX fail,ret=%d\n", ret);
             return ret;
         }
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num] = scap_gcb_rx;
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num * 2] = scap_gcb_tx;
+        scb_tmp[tdata->sc_node.node_num] = scap_gcb_rx;
+        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num] = scap_gcb_tx;
 
         /* show Scap CB */
-        FTS_TEST_SAVE_INFO("scap_cb in sdt mode:\n");
-        print_buffer(scb_tmp, temp_byte_num, tdata->sc_node.rx_num);
+        FTS_TEST_SAVE_INFO("scap_cb in high mode:\n");
+        show_data_mc_sc(scb_tmp);
         FTS_TEST_SAVE_INFO("GCB RX:%d,TX:%d\n", scap_gcb_rx, scap_gcb_tx);
 
         /* compare */
-        tx_check = ((sdt_mode == 1) || (sdt_mode == 3));
-        rx_check = ((sdt_mode == 2) || (sdt_mode == 3));
-        error3_result->error_data_cnt = 0;
+        tx_check = ((hov_high == 1) || (hov_high == 3));
+        rx_check = ((hov_high == 2) || (hov_high == 3));
         for (i = 0; i < tdata->sc_node.node_num; i++) {
             if (0 == tdata->node_valid_sc[i])
                 continue;
 
             if ((rx_check && (i < tdata->sc_node.rx_num)) ||
                 (tx_check && (i >= tdata->sc_node.rx_num))) {
-
-                if (fts_ftest->result_cb_sdt_max < scb_tmp[i])
-                    fts_ftest->result_cb_sdt_max = scb_tmp[i];
-
-                if (fts_ftest->result_cb_sdt_min > scb_tmp[i])
-                    fts_ftest->result_cb_sdt_min = scb_tmp[i];
-
-                if ((scb_tmp[i] < thr->scap_cb_sdt_min[i]) ||
-                    (scb_tmp[i] > thr->scap_cb_sdt_max[i])) {
+                if ((scb_tmp[i] < thr->scap_cb_hi_min[i]) ||
+                    (scb_tmp[i] > thr->scap_cb_hi_max[i])) {
                     FTS_TEST_SAVE_ERR("test fail,CH%d=%5d,range=(%5d,%5d)\n",
                                       i + 1, scb_tmp[i],
-                                      thr->scap_cb_sdt_min[i],
-                                      thr->scap_cb_sdt_max[i]);
-                    error3_result->error_data[error3_result->error_data_cnt].col = i + 1;
-                    error3_result->error_data[error3_result->error_data_cnt].cur = scb_tmp[i];
-                    error3_result->error_data[error3_result->error_data_cnt].min = thr->scap_cb_sdt_min[i];
-                    error3_result->error_data[error3_result->error_data_cnt].max = thr->scap_cb_sdt_max[i];
-                    error3_result->error_data_cnt++;
+                                      thr->scap_cb_hi_min[i],
+                                      thr->scap_cb_hi_max[i]);
                     tmp3_result = false;
                 }
             }
         }
 
-        if (rx_check && ((scap_gcb_rx < thr->basic.scap_cb_sdt_gcb_min) ||
-                         (scap_gcb_rx > thr->basic.scap_cb_sdt_gcb_max))) {
+        if (rx_check && ((scap_gcb_rx < thr->basic.scap_cb_hi_gcb_min) ||
+                         (scap_gcb_rx > thr->basic.scap_cb_hi_gcb_max))) {
             FTS_TEST_SAVE_ERR("test fail,gcb_rx:%5d,range=(%5d,%5d)\n",
                               scap_gcb_rx,
-                              thr->basic.scap_cb_sdt_gcb_min,
-                              thr->basic.scap_cb_sdt_gcb_max);
+                              thr->basic.scap_cb_hi_gcb_min,
+                              thr->basic.scap_cb_hi_gcb_max);
             tmp3_result = false;
         }
 
-        if (tx_check && ((scap_gcb_tx < thr->basic.scap_cb_sdt_gcb_min) ||
-                         (scap_gcb_tx > thr->basic.scap_cb_sdt_gcb_max))) {
+        if (tx_check && ((scap_gcb_tx < thr->basic.scap_cb_hi_gcb_min) ||
+                         (scap_gcb_tx > thr->basic.scap_cb_hi_gcb_max))) {
             FTS_TEST_SAVE_ERR("test fail,gcb_tx:%5d,range=(%5d,%5d)\n",
                               scap_gcb_tx,
-                              thr->basic.scap_cb_sdt_gcb_min,
-                              thr->basic.scap_cb_sdt_gcb_max);
+                              thr->basic.scap_cb_hi_gcb_min,
+                              thr->basic.scap_cb_hi_gcb_max);
             tmp3_result = false;
         }
 
-        scb_cnt += (tdata->sc_node.node_num + tdata->sc_node.rx_num) * 2;
-    } else if ((thr->basic.scap_cb_sdt_check && sdt_mode) && (sdt_mode == 0x01)) {
-        FTS_TEST_SAVE_ERR("sdt mode is : 0x%x\n", sdt_mode);
-        tmp3_result = false;
+        scb_cnt += tdata->sc_node.node_num * 2;
     }
 
-    /*Hybrid mode*/
-    tmp4_result = true;
-    hybrid_mode = ((hc_sel >> 2) & 0x03);
-    if (thr->basic.scap_cb_hybrid_check && hybrid_mode) {
-        tdata->csv_item_cnt += 2;
-        tdata->csv_item_scb |= 0x08;
-        scb_tmp = scap_cb + scb_cnt;
-        /* 1:waterproof 0:non-waterproof */
-        ret = fts_test_write_reg(FACTORY_REG_MC_SC_MODE, HOV);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set mc_sc mode fail\n");
-            return ret;
-        }
-
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update fail\n");
-            return ret;
-        }
-
-        ret = get_cb_ft5883(scb_tmp, byte_num, false);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("read sc_cb fail,ret=%d\n", ret);
-            return ret;
-        }
-        ret = fts_test_read_reg(FACTROY_REG_SCAP_GCB_RX, &scap_gcb_rx);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("read GCB_RX fail,ret=%d\n", ret);
-            return ret;
-        }
-
-        ret = fts_test_read_reg(FACTROY_REG_SCAP_GCB_TX, &scap_gcb_tx);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("read GCB_TX fail,ret=%d\n", ret);
-            return ret;
-        }
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num] = scap_gcb_rx;
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num * 2] = scap_gcb_tx;
-        /* show Scap CB */
-        FTS_TEST_SAVE_INFO("scap_cb in hybrid mode:\n");
-        show_data_mc_sc(scb_tmp);
-        FTS_TEST_SAVE_INFO("GCB RX:%d,TX:%d\n", scap_gcb_rx, scap_gcb_tx);
-
-        /* compare */
-        tx_check = ((hybrid_mode == 1) || (hybrid_mode == 3));
-        rx_check = ((hybrid_mode == 2) || (hybrid_mode == 3));
-        error4_result->error_data_cnt = 0;
-        for (i = 0; i < tdata->sc_node.node_num; i++) {
-            if (0 == tdata->node_valid_sc[i])
-                continue;
-
-            if ((rx_check && (i < tdata->sc_node.rx_num)) ||
-                (tx_check && (i >= tdata->sc_node.rx_num))) {
-
-                if (fts_ftest->result_cb_hybrid_max < scb_tmp[i])
-                    fts_ftest->result_cb_hybrid_max = scb_tmp[i];
-
-                if (fts_ftest->result_cb_hybrid_min > scb_tmp[i])
-                    fts_ftest->result_cb_hybrid_min = scb_tmp[i];
-
-                if ((scb_tmp[i] < thr->scap_cb_hybrid_min[i]) ||
-                    (scb_tmp[i] > thr->scap_cb_hybrid_max[i])) {
-                    FTS_TEST_SAVE_ERR("test fail,CH%d=%5d,range=(%5d,%5d)\n",
-                                      i + 1, scb_tmp[i],
-                                      thr->scap_cb_hybrid_min[i],
-                                      thr->scap_cb_hybrid_max[i]);
-                    error4_result->error_data[error4_result->error_data_cnt].col = i + 1;
-                    error4_result->error_data[error4_result->error_data_cnt].cur = scb_tmp[i];
-                    error4_result->error_data[error4_result->error_data_cnt].min = thr->scap_cb_hybrid_min[i];
-                    error4_result->error_data[error4_result->error_data_cnt].max = thr->scap_cb_hybrid_max[i];
-                    error4_result->error_data_cnt++;
-                    tmp4_result = false;
-                }
-            }
-        }
-
-        if (rx_check && ((scap_gcb_rx < thr->basic.scap_cb_hybrid_gcb_min) ||
-                         (scap_gcb_rx > thr->basic.scap_cb_hybrid_gcb_max))) {
-            FTS_TEST_SAVE_ERR("test fail,gcb_rx:%5d,range=(%5d,%5d)\n",
-                              scap_gcb_rx,
-                              thr->basic.scap_cb_hybrid_gcb_min,
-                              thr->basic.scap_cb_hybrid_gcb_max);
-            tmp4_result = false;
-        }
-
-        if (tx_check && ((scap_gcb_tx < thr->basic.scap_cb_hybrid_gcb_min) ||
-                         (scap_gcb_tx > thr->basic.scap_cb_hybrid_gcb_max))) {
-            FTS_TEST_SAVE_ERR("test fail,gcb_tx:%5d,range=(%5d,%5d)\n",
-                              scap_gcb_tx,
-                              thr->basic.scap_cb_hybrid_gcb_min,
-                              thr->basic.scap_cb_hybrid_gcb_max);
-            tmp4_result = false;
-        }
-        scb_cnt += (tdata->sc_node.node_num + tdata->sc_node.rx_num) * 2;
-    }
-
-    /*normal diff mode*/
-    tmp5_result = true;
-    normal_diff_mode = ((hc_sel >> 4) & 0x03);
-    if (thr->basic.scap_cb_normal_diff_check && normal_diff_mode) {
-        tdata->csv_item_cnt += 2;
-        tdata->csv_item_scb |= 0x10;
-        scb_tmp = scap_cb + scb_cnt;
-        /* 1:waterproof 0:non-waterproof */
-        ret = fts_test_write_reg(FACTORY_REG_MC_SC_MODE, NORMAL_DIFF);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set mc_sc mode fail\n");
-            return ret;
-        }
-
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update fail\n");
-            return ret;
-        }
-
-        ret = get_cb_ft5883(scb_tmp, byte_num, false);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("read sc_cb fail,ret=%d\n", ret);
-            return ret;
-        }
-        ret = fts_test_read_reg(FACTROY_REG_SCAP_GCB_RX, &scap_gcb_rx);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("read GCB_RX fail,ret=%d\n", ret);
-            return ret;
-        }
-
-        ret = fts_test_read_reg(FACTROY_REG_SCAP_GCB_TX, &scap_gcb_tx);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("read GCB_TX fail,ret=%d\n", ret);
-            return ret;
-        }
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num] = scap_gcb_rx;
-        scb_tmp[tdata->sc_node.node_num + tdata->sc_node.rx_num * 2] = scap_gcb_tx;
-        /* show Scap CB */
-        FTS_TEST_SAVE_INFO("scap_cb in normal diff mode:\n");
-        show_data_mc_sc(scb_tmp);
-        FTS_TEST_SAVE_INFO("GCB RX:%d,TX:%d\n", scap_gcb_rx, scap_gcb_tx);
-
-        /* compare */
-        tx_check = ((normal_diff_mode == 1) || (normal_diff_mode == 3));
-        rx_check = ((normal_diff_mode == 2) || (normal_diff_mode == 3));
-        error5_result->error_data_cnt = 0;
-        for (i = 0; i < tdata->sc_node.node_num; i++) {
-            if (0 == tdata->node_valid_sc[i])
-                continue;
-
-            if ((rx_check && (i < tdata->sc_node.rx_num)) ||
-                (tx_check && (i >= tdata->sc_node.rx_num))) {
-
-                if (fts_ftest->result_cb_normal_diff_max < scb_tmp[i])
-                    fts_ftest->result_cb_normal_diff_max = scb_tmp[i];
-
-                if (fts_ftest->result_cb_normal_diff_min > scb_tmp[i])
-                    fts_ftest->result_cb_normal_diff_min = scb_tmp[i];
-
-                if ((scb_tmp[i] < thr->scap_cb_normal_diff_min[i]) ||
-                    (scb_tmp[i] > thr->scap_cb_normal_diff_max[i])) {
-                    FTS_TEST_SAVE_ERR("test fail,CH%d=%5d,range=(%5d,%5d)\n",
-                                      i + 1, scb_tmp[i],
-                                      thr->scap_cb_normal_diff_min[i],
-                                      thr->scap_cb_normal_diff_max[i]);
-                    error5_result->error_data[error5_result->error_data_cnt].col = i + 1;
-                    error5_result->error_data[error5_result->error_data_cnt].cur = scb_tmp[i];
-                    error5_result->error_data[error5_result->error_data_cnt].min = thr->scap_cb_normal_diff_min[i];
-                    error5_result->error_data[error5_result->error_data_cnt].max = thr->scap_cb_normal_diff_max[i];
-                    error5_result->error_data_cnt++;
-                    tmp5_result = false;
-                }
-            }
-        }
-
-        if (rx_check && ((scap_gcb_rx < thr->basic.scap_cb_normal_diff_gcb_min) ||
-                         (scap_gcb_rx > thr->basic.scap_cb_normal_diff_gcb_max))) {
-            FTS_TEST_SAVE_ERR("test fail,gcb_rx:%5d,range=(%5d,%5d)\n",
-                              scap_gcb_rx,
-                              thr->basic.scap_cb_normal_diff_gcb_min,
-                              thr->basic.scap_cb_normal_diff_gcb_max);
-            tmp5_result = false;
-        }
-
-        if (tx_check && ((scap_gcb_tx < thr->basic.scap_cb_normal_diff_gcb_min) ||
-                         (scap_gcb_tx > thr->basic.scap_cb_normal_diff_gcb_max))) {
-            FTS_TEST_SAVE_ERR("test fail,gcb_tx:%5d,range=(%5d,%5d)\n",
-                              scap_gcb_tx,
-                              thr->basic.scap_cb_normal_diff_gcb_min,
-                              thr->basic.scap_cb_normal_diff_gcb_max);
-            tmp5_result = false;
-        }
-        scb_cnt += (tdata->sc_node.node_num + tdata->sc_node.rx_num) * 2;
-    }
-
-    *result = tmp_result && tmp2_result && tmp3_result && tmp4_result && tmp5_result;
+    *result = tmp_result && tmp2_result && tmp3_result;
     FTS_TEST_FUNC_EXIT();
     return ret;
 }
@@ -807,7 +447,7 @@ static int scap_cb_ccbypass(struct fts_test *tdata, int *scap_cb, bool *result)
 /*
  * start_scan - start to scan a frame
  */
-static int start_scan_ft5883(int frame_num)
+static int start_scan_ft5672(int frame_num)
 {
     int ret = 0;
     u8 addr = 0;
@@ -832,7 +472,6 @@ static int start_scan_ft5883(int frame_num)
         return ret;
     }
 
-    //sys_delay(frame_num * FACTORY_TEST_DELAY / 2);
     /* Wait for the scan to complete */
     while (times++ < frame_num) {
         sys_delay(FACTORY_TEST_DELAY);
@@ -852,7 +491,7 @@ static int start_scan_ft5883(int frame_num)
     return 0;
 }
 
-static int get_noise_ft5883(struct fts_test *tdata, int *noise_data, u8 fre, u8 scan_mode, bool enable)
+static int get_noise_ft5672(struct fts_test *tdata, int *noise_data, u8 fre, u8 scan_mode, bool enable)
 {
     int ret = 0;
     int byte_num = 0;
@@ -871,7 +510,7 @@ static int get_noise_ft5883(struct fts_test *tdata, int *noise_data, u8 fre, u8 
         return ret;
     }
 
-    if ( enable ) {
+    if (enable) {
         ret = fts_test_write_reg(0x59, 0x01);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("set 0x59 to 0x01 fail,ret=%d\n", ret);
@@ -886,7 +525,7 @@ static int get_noise_ft5883(struct fts_test *tdata, int *noise_data, u8 fre, u8 
         return ret;
     }
 
-    ret = start_scan_ft5883(tdata->ic.mc_sc.thr.basic.noise_framenum);
+    ret = start_scan_ft5672(tdata->ic.mc_sc.thr.basic.noise_framenum);
     if (ret < 0) {
         FTS_TEST_SAVE_ERR("start_scan fail,ret=%d\n", ret);
         return ret;
@@ -899,7 +538,6 @@ static int get_noise_ft5883(struct fts_test *tdata, int *noise_data, u8 fre, u8 
     }
 
     byte_num = tdata->node.node_num * 2;
-    FTS_TEST_SAVE_ERR("noise_data %p", noise_data);
     ret = read_mass_data(0xCE, byte_num, noise_data);
     if (ret < 0) {
         FTS_TEST_SAVE_ERR("read noise fail\n");
@@ -947,10 +585,10 @@ err_null_noise:
     return ret;
 }
 
-static int ft5883_rawdata_test(struct fts_test *tdata, bool *test_result)
+static int ft5672_rawdata_test(struct fts_test *tdata, bool *test_result)
 {
     int ret = 0;
-    //    int i = 0;
+    int i = 0;
     int j = 0;
     int test_count = 0;
     int *temp_rawdata = NULL;
@@ -961,7 +599,6 @@ static int ft5883_rawdata_test(struct fts_test *tdata, bool *test_result)
     int csv_item_cnt = tdata->csv_item_cnt;
     struct mc_sc_threshold *thr = &tdata->ic.mc_sc.thr;
     struct item_error_result *error_result = &tdata->rawdata_error_result;
-
 
     FTS_TEST_FUNC_ENTER();
     FTS_TEST_SAVE_INFO("\n============ Test Item: rawdata test\n");
@@ -999,26 +636,20 @@ static int ft5883_rawdata_test(struct fts_test *tdata, bool *test_result)
         }
 
         /* save origin value */
-        ret = fts_test_read_reg(FACTORY_REG_DATA_TYPE, &data_type);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("read 0xB5 fail,ret=%d\n", ret);
-            goto test_err;
-        }
-
         ret = fts_test_read_reg(FACTORY_REG_FRE_LIST, &fre);
-        if (ret) {
+        if (ret < 0) {
             FTS_TEST_SAVE_ERR("read 0x0A fail,ret=%d\n", ret);
             goto test_err;
         }
 
-        ret = fts_test_write_reg(FACTORY_REG_DATA_TYPE, 0x01);
+        ret = fts_test_read_reg(FACTORY_REG_DATA_SELECT, &data_type);
         if (ret < 0) {
-            FTS_TEST_SAVE_ERR("write 0x01 to 0xB5 fail,ret=%d\n", ret);
-            goto restore_reg;
+            FTS_TEST_SAVE_ERR("read 0x06 fail,ret=%d\n", ret);
+            goto test_err;
         }
 
         /* set frequecy high */
-        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, thr->basic.rawdata_fre);
+        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, 0x81);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("set frequecy fail,ret=%d\n", ret);
             goto restore_reg;
@@ -1031,23 +662,39 @@ static int ft5883_rawdata_test(struct fts_test *tdata, bool *test_result)
             goto restore_reg;
         }
 
+        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, 0);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("set data type fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+
+        for (i = 0; i < 3; i++) {
+            /* lost 3 frames, in order to obtain stable data */
+            ret = start_scan();
+            if (ret < 0) {
+                FTS_TEST_SAVE_ERR("scan fail\n");
+                goto restore_reg;
+            }
+        }
+
         /*********************GET RAWDATA*********************/
-        ret = get_rawdata(temp_rawdata);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get rawdata 0 fail,ret=%d\n", ret);
-            goto restore_reg;
+        for (i = 0; i < 3; i++) {
+            /* lost 3 frames, in order to obtain stable data */
+            ret = get_rawdata(temp_rawdata);
+            for (j = 0; j < tdata->node.node_num; j++) {
+                rawdata[j] += temp_rawdata[j];
+            }
         }
 
-        ret = get_rawdata_ft5883(tdata, rawdata);
         if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get rawdata 1 fail,ret=%d\n", ret);
+            FTS_TEST_SAVE_ERR("get rawdata fail,ret=%d\n", ret);
             goto restore_reg;
         }
-
 
         fts_ftest->result_rawdata_max = 0;
         fts_ftest->result_rawdata_min = 0xffff;
         for (j = 0; j < tdata->node.node_num; j++) {
+            rawdata[j] = (rawdata[j] / 3);
             if (fts_ftest->result_rawdata_max < rawdata[j])
                 fts_ftest->result_rawdata_max = rawdata[j];
 
@@ -1059,10 +706,7 @@ static int ft5883_rawdata_test(struct fts_test *tdata, bool *test_result)
         show_data(rawdata, false);
 
         /* compare */
-        result = compare_array_new(error_result, rawdata,
-                                   thr->rawdata_h_min,
-                                   thr->rawdata_h_max,
-                                   false);
+        result = compare_array_new(error_result, rawdata, thr->rawdata_h_min, thr->rawdata_h_max, false);
 
 restore_reg:
         /* set the origin value */
@@ -1077,17 +721,17 @@ restore_reg:
             FTS_TEST_SAVE_ERR("wait state update fail\n");
         }
 
-        ret = fts_test_write_reg(FACTORY_REG_DATA_TYPE, data_type);
+        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, data_type);
         if (ret < 0) {
-            FTS_TEST_SAVE_ERR("restore reg5B fail,ret=%d\n", ret);
+            FTS_TEST_SAVE_ERR("set raw type fail,ret=%d\n", ret);
         }
 
 test_err:
 
         if (ret < 0) {
-            fts_reset_proc_for_test(200);
+            fts_reset_proc(200);
             continue;
-        } else if (result)
+        } else
             break;
     }
 
@@ -1105,7 +749,7 @@ test_end:
     return ret;
 }
 
-static int ft5883_uniformity_test(struct fts_test *tdata, bool *test_result)
+static int ft5672_uniformity_test(struct fts_test *tdata, bool *test_result)
 {
     int ret = 0;
     int row = 0;
@@ -1128,110 +772,28 @@ static int ft5883_uniformity_test(struct fts_test *tdata, bool *test_result)
     bool result2 = false;
     bool result3 = false;
     int test_count = 0;
-    u8 fre = 0;
-    u8 data_type = 0;
     struct item_error_result *error_result = &tdata->tx_linearity_error_result;
     struct item_error_result *error2_result = &tdata->rx_linearity_error_result;
-
 
     FTS_TEST_FUNC_ENTER();
     FTS_TEST_SAVE_INFO("\n============ Test Item: rawdata unfiormity test\n");
 
-    tx_num = tdata->node.tx_num;
-    rx_num = tdata->node.rx_num;
-    rawdata = fts_malloc(tdata->node.node_num * sizeof(int));
-    if (!rawdata) {
-        FTS_TEST_SAVE_ERR("memory temp_rawdata malloc fails");
-        goto test_err;
-    }
-
-    for ( test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
+    for (test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
         ret = enter_factory_mode();
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("failed to enter factory mode,ret=%d\n", ret);
-            goto test_err0;
+            if (test_count < FTS_TEST_MAX) {
+                fts_reset_proc(200);
+                continue;
+            } else
+                goto test_err;
         }
-
-        /* rawdata test in mapping mode */
-        ret = mapping_switch(MAPPING);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("switch mapping fail,ret=%d\n", ret);
-            goto test_err0;
-        }
-
-        /* save origin value */
-        ret = fts_test_read_reg(FACTORY_REG_DATA_TYPE, &data_type);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("read 0xB5 fail,ret=%d\n", ret);
-            goto test_err0;
-        }
-
-        ret = fts_test_read_reg(FACTORY_REG_FRE_LIST, &fre);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("read 0x0A fail,ret=%d\n", ret);
-            goto test_err0;
-        }
-
-        ret = fts_test_write_reg(FACTORY_REG_DATA_TYPE, 0x01);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("write 0x01 to 0xB5 fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        /* set frequecy high */
-        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, thr->basic.uniformity_fre);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set frequecy fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        /* wait fw state update */
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update fail\n");
-            goto restore_reg;
-        }
-
-        /*********************GET RAWDATA*********************/
-        ret = get_rawdata(rawdata);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get uniformity rawdata 0 fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-        memset(rawdata, 0, tdata->node.node_num * sizeof(int));
-
-        ret = get_rawdata_ft5883(tdata, rawdata);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get uniformity rawdata 1 fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-restore_reg:
-        /* set the origin value */
-        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, fre);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("restore reg0A fail,ret=%d\n", ret);
-        }
-
-        /* wait fw state update */
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update fail\n");
-        }
-
-        ret = fts_test_write_reg(FACTORY_REG_DATA_TYPE, data_type);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("restore reg5B fail,ret=%d\n", ret);
-        }
-
-test_err0:
-
-        if (ret < 0) {
-            fts_reset_proc_for_test(200);
-            continue;
-        } else
-            break;
     }
+
+    memset(tdata->buffer, 0, tdata->buffer_length);
+    rawdata = tdata->item1_data;
+    tx_num = tdata->node.tx_num;
+    rx_num = tdata->node.rx_num;
 
     rawdata_linearity = tdata->item2_data;
     if (!rawdata_linearity) {
@@ -1240,8 +802,7 @@ test_err0:
         goto test_err;
     }
 
-    if (!thr->tx_linearity_max || !thr->rx_linearity_max
-        || !tdata->node_valid) {
+    if (!thr->tx_linearity_max || !thr->rx_linearity_max || !tdata->node_valid) {
         FTS_TEST_SAVE_ERR("tx/rx_lmax/node_valid is null\n");
         ret = -EINVAL;
         goto test_err;
@@ -1255,10 +816,10 @@ test_err0:
         tdata->csv_item_cnt++;
         rl_tmp = rawdata_linearity + rl_cnt;
         for (row = 0; row < tx_num; row++) {
-            for (col = 1; col <  rx_num; col++) {
+            for (col = 1; col < rx_num; col++) {
                 offset = row * rx_num + col;
                 offset2 = row * rx_num + col - 1;
-                deviation = abs( rawdata[offset] - rawdata[offset2]);
+                deviation = abs(rawdata[offset] - rawdata[offset2]);
                 max = max(rawdata[offset], rawdata[offset2]);
                 max = max ? max : 1;
                 rl_tmp[offset] = 100 * deviation / max;
@@ -1267,13 +828,10 @@ test_err0:
         /* show data in result.txt */
         FTS_TEST_SAVE_INFO(" Tx Linearity:\n");
         show_data(rl_tmp, false);
-        FTS_TEST_SAVE_INFO("\n" );
+        FTS_TEST_SAVE_INFO("\n");
 
         /* compare */
-        result = compare_array_new(error_result, rl_tmp,
-                                   thr->tx_linearity_min,
-                                   thr->tx_linearity_max,
-                                   false);
+        result = compare_array_new(error_result, rl_tmp, thr->tx_linearity_min, thr->tx_linearity_max, false);
         fts_ftest->result_tx_linearity_max = 0;
         fts_ftest->result_tx_linearity_min = 0xffff;
         for (i = 0; i < tdata->node.node_num; i++) {
@@ -1307,10 +865,7 @@ test_err0:
         FTS_TEST_SAVE_INFO("\n");
 
         /* compare */
-        result2 = compare_array_new(error2_result, rl_tmp,
-                                    thr->rx_linearity_min,
-                                    thr->rx_linearity_max,
-                                    false);
+        result2 = compare_array_new(error2_result, rl_tmp, thr->rx_linearity_min, thr->rx_linearity_max, false);
         fts_ftest->result_rx_linearity_max = 0;
         fts_ftest->result_rx_linearity_min = 0xffff;
         for (i = 0; i < tdata->node.node_num; i++) {
@@ -1325,7 +880,7 @@ test_err0:
 
     result3 = true;
     if (thr->basic.uniformity_check_min_max) {
-        FTS_TEST_SAVE_INFO("Check Min/Max\n") ;
+        FTS_TEST_SAVE_INFO("Check Min/Max\n");
         min = 100000;
         max = -100000;
         for (i = 0; i < tdata->node.node_num; i++) {
@@ -1340,20 +895,14 @@ test_err0:
         fts_ftest->result_uniformity_min = min;
         fts_ftest->result_uniformity_max = max;
         fts_ftest->result_uniformity_min_max_hole = uniform;
-        FTS_TEST_SAVE_INFO("min:%d, max:%d, get value of min/max:%d\n",
-                           min, max, uniform);
+        FTS_TEST_SAVE_INFO("min:%d, max:%d, get value of min/max:%d\n", min, max, uniform);
         if (uniform < thr->basic.uniformity_min_max_hole) {
             result3 = false;
-            FTS_TEST_SAVE_ERR("min_max out of range, set value: %d\n",
-                              thr->basic.uniformity_min_max_hole);
+            FTS_TEST_SAVE_ERR("min_max out of range, set value: %d\n", thr->basic.uniformity_min_max_hole);
         }
     }
 
 test_err:
-    if (rawdata) {
-        fts_free(rawdata);
-        rawdata = NULL;
-    }
     if (result && result2 && result3) {
         *test_result = true;
         FTS_TEST_SAVE_INFO("uniformity test is OK\n");
@@ -1366,7 +915,7 @@ test_err:
     return ret;
 }
 
-static int ft5883_scap_cb_test(struct fts_test *tdata, bool *test_result)
+static int ft5672_scap_cb_test(struct fts_test *tdata, bool *test_result)
 {
     int ret = 0;
     u8 sc_mode = 0;
@@ -1387,9 +936,8 @@ static int ft5883_scap_cb_test(struct fts_test *tdata, bool *test_result)
 
     for (test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
         tdata->csv_item_cnt = csv_item_cnt;
-        tdata->csv_item_scb = 0;
         tmp_result = false;
-        memset(scap_cb, 0 , (tdata->sc_node.node_num + tdata->sc_node.rx_num + 1) * sizeof(int) * 10);
+        memset(scap_cb, 0 , tdata->sc_node.node_num * sizeof(int) * 6);
         ret = enter_factory_mode();
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("enter factory mode fail,ret=%d\n", ret);
@@ -1427,9 +975,9 @@ static int ft5883_scap_cb_test(struct fts_test *tdata, bool *test_result)
 
 test_err:
         if (ret < 0) {
-            fts_reset_proc_for_test(200);
+            fts_reset_proc(200);
             continue;
-        } else if (tmp_result)
+        } else
             break;
     }
 
@@ -1447,15 +995,12 @@ test_end:
     return ret;
 }
 
-static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
+static int ft5672_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
 {
     int ret = 0;
     int i = 0;
     bool tmp_result = false;
     bool tmp2_result = false;
-    bool tmp3_result = false;
-    bool tmp4_result = false;
-    bool tmp5_result = false;
     bool fw_wp_check = false;
     bool tx_check = false;
     bool rx_check = false;
@@ -1464,21 +1009,11 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
     int srawdata_cnt = 0;
     u8 wc_sel = 0;
     u8 hc_sel = 0;
-    uint8_t sdt_mode = 0;
-    uint8_t hybrid_mode = 0;
-    uint8_t normal_diff_mode = 0;
-    u8 data_type = 0;
     int test_count = 0;
     int csv_item_cnt = tdata->csv_item_cnt;
     struct mc_sc_threshold *thr = &tdata->ic.mc_sc.thr;
     struct item_error_result *error_result = &tdata->scap_rawdata_on_error_result;
     struct item_error_result *error2_result = &tdata->scap_rawdata_off_error_result;
-    struct item_error_result *error3_result = &tdata->scap_rawdata_sdt_error_result;
-    struct item_error_result *error4_result = &tdata->scap_rawdata_hybrid_error_result;
-    struct item_error_result *error5_result = &tdata->scap_rawdata_normal_diff_error_result;
-    int byte_num = tdata->sc_node.node_num * 2;
-    int temp_byte_num = 0;
-    u8 fre = 0;
 
     FTS_TEST_FUNC_ENTER();
     FTS_TEST_SAVE_INFO("\n============ Test Item: Scap Rawdata Test\n");
@@ -1490,11 +1025,8 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
         goto test_end;
     }
 
-    if (!thr->scap_rawdata_on_min || !thr->scap_rawdata_on_max
-        || !thr->scap_rawdata_off_min || !thr->scap_rawdata_off_max
-        || !thr->scap_rawdata_sdt_min || !thr->scap_rawdata_sdt_max
-        || !thr->scap_rawdata_hybrid_min || !thr->scap_rawdata_hybrid_max
-        || !thr->scap_rawdata_normal_diff_min || !thr->scap_rawdata_normal_diff_max) {
+    if (!thr->scap_rawdata_on_min || !thr->scap_rawdata_on_max || !thr->scap_rawdata_off_min
+        || !thr->scap_rawdata_off_max) {
         FTS_TEST_SAVE_ERR("scap_rawdata_on/off/hi_min/max is null\n");
         ret = -EINVAL;
         goto test_end;
@@ -1502,14 +1034,10 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
 
     for (test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
         tdata->csv_item_cnt = csv_item_cnt;
-        tdata->csv_item_sraw = 0;
         tmp_result = false;
         tmp2_result = false;
-        tmp3_result = false;
-        tmp4_result = false;
-        tmp5_result = false;
         srawdata_cnt = 0;
-        memset(scap_rawdata, 0, (tdata->sc_node.node_num +  tdata->sc_node.rx_num +1)* sizeof(int) * 5);
+        memset(scap_rawdata, 0, tdata->sc_node.node_num * sizeof(int) * 3);
         ret = enter_factory_mode();
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("enter factory mode fail,ret=%d\n", ret);
@@ -1524,13 +1052,6 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
         }
 
         /* get waterproof channel select */
-        ret = fts_test_read_reg(FACTORY_REG_FRE_LIST, &fre);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("read 0x0A fail,ret=%d\n", ret);
-            goto test_err;
-        }
-        FTS_TEST_SAVE_INFO("scap_rawdata origin value fre:0x%x\n", fre);
-
         ret = fts_test_read_reg(FACTORY_REG_WC_SEL, &wc_sel);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("read water_channel_sel fail,ret=%d\n", ret);
@@ -1543,42 +1064,17 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
             goto test_err;
         }
 
-        ret = fts_test_read_reg(FACTORY_REG_DATA_TYPE, &data_type);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("read 0x5B fail,ret=%d\n", ret);
-            goto test_err;
-        }
-
-        ret = fts_test_write_reg(FACTORY_REG_DATA_TYPE, 0x01);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set raw type fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, 0x00);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set frequecy fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        /* wait fw state update */
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update fail\n");
-            goto restore_reg;
-        }
-
         /* scan rawdata */
         ret = start_scan();
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("scan scap rawdata fail\n");
-            goto restore_reg;
+            goto test_err;
         }
 
         ret = start_scan();
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("scan scap rawdata(2) fail\n");
-            goto restore_reg;
+            goto test_err;
         }
 
         /* water proof on check */
@@ -1588,10 +1084,10 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
             tdata->csv_item_cnt++;
             tdata->csv_item_sraw |= 0x01;
             srawdata_tmp = scap_rawdata + srawdata_cnt;
-            ret = get_rawdata_mc_sc_ft5883(WATER_PROOF_ON, srawdata_tmp, byte_num);
+            ret = get_rawdata_mc_sc(WATER_PROOF_ON, srawdata_tmp);
             if (ret < 0) {
                 FTS_TEST_SAVE_ERR("get scap(WP_ON) rawdata fail\n");
-                goto restore_reg;
+                goto test_err;
             }
 
             FTS_TEST_SAVE_INFO("scap_rawdata in waterproof on mode:\n");
@@ -1604,10 +1100,6 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
             for (i = 0; i < tdata->sc_node.node_num; i++) {
                 if (0 == tdata->node_valid_sc[i])
                     continue;
-
-                if ((i == 0) || (i == tdata->sc_node.rx_num))
-                    continue;
-
                 if ((rx_check && (i < tdata->sc_node.rx_num)) || (tx_check && (i >= tdata->sc_node.rx_num))) {
                     if (fts_ftest->result_scap_rawdata_on_max < srawdata_tmp[i])
                         fts_ftest->result_scap_rawdata_on_max = srawdata_tmp[i];
@@ -1626,7 +1118,7 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
                 }
             }
 
-            srawdata_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            srawdata_cnt += tdata->sc_node.node_num;
         }
 
         /* water proof off check */
@@ -1636,10 +1128,10 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
             tdata->csv_item_cnt++;
             tdata->csv_item_sraw |= 0x02;
             srawdata_tmp = scap_rawdata + srawdata_cnt;
-            ret = get_rawdata_mc_sc_ft5883(WATER_PROOF_OFF, srawdata_tmp, byte_num);
+            ret = get_rawdata_mc_sc(WATER_PROOF_OFF, srawdata_tmp);
             if (ret < 0) {
                 FTS_TEST_SAVE_ERR("get scap(WP_OFF) rawdata fail\n");
-                goto restore_reg;
+                goto test_err;
             }
 
             FTS_TEST_SAVE_INFO("scap_rawdata in waterproof off mode:\n");
@@ -1652,21 +1144,14 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
             for (i = 0; i < tdata->sc_node.node_num; i++) {
                 if (0 == tdata->node_valid_sc[i])
                     continue;
-
-                if ((i == 0) || (i == tdata->sc_node.rx_num))
-                    continue;
-
                 if ((rx_check && (i < tdata->sc_node.rx_num)) || (tx_check && (i >= tdata->sc_node.rx_num))) {
                     if (fts_ftest->result_scap_rawdata_off_max < srawdata_tmp[i])
                         fts_ftest->result_scap_rawdata_off_max = srawdata_tmp[i];
 
                     if (fts_ftest->result_scap_rawdata_off_min > srawdata_tmp[i])
                         fts_ftest->result_scap_rawdata_off_min = srawdata_tmp[i];
-                    if ((srawdata_tmp[i] < thr->scap_rawdata_off_min[i]) ||
-                        (srawdata_tmp[i] > thr->scap_rawdata_off_max[i])) {
-                        FTS_TEST_SAVE_ERR("test fail,CH%d=%5d,range=(%5d,%5d)\n",
-                                          i + 1, srawdata_tmp[i],
-                                          thr->scap_rawdata_off_min[i],
+                    if ((srawdata_tmp[i] < thr->scap_rawdata_off_min[i]) || (srawdata_tmp[i] > thr->scap_rawdata_off_max[i])) {
+                        FTS_TEST_SAVE_ERR("test fail,CH%d=%5d,range=(%5d,%5d)\n", i + 1, srawdata_tmp[i], thr->scap_rawdata_off_min[i],
                                           thr->scap_rawdata_off_max[i]);
                         error2_result->error_data[error2_result->error_data_cnt].col = i + 1;
                         error2_result->error_data[error2_result->error_data_cnt].cur = srawdata_tmp[i];
@@ -1677,193 +1162,20 @@ static int ft5883_scap_rawdata_test(struct fts_test *tdata, bool *test_result)
                     }
                 }
             }
-            srawdata_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            srawdata_cnt += tdata->sc_node.node_num;
         }
 
-        /*sdt check */
-        tmp3_result = true;
-        sdt_mode = (hc_sel & 0x03);
-        if ((thr->basic.scap_rawdata_sdt_check && sdt_mode) && (sdt_mode != 0x01)) {
-            if (sdt_mode == 0x02) {
-                temp_byte_num = tdata->sc_node.rx_num * 2;
-            } else {
-                temp_byte_num = tdata->sc_node.rx_num * 2 * 2;
-            }
-            tdata->csv_item_cnt++;
-            tdata->csv_item_sraw |= 0x04;
-            srawdata_tmp = scap_rawdata + srawdata_cnt;
-            ret = get_rawdata_mc_sc_ft5883(HIGH_SENSITIVITY, srawdata_tmp, temp_byte_num);
-            if (ret < 0) {
-                FTS_TEST_SAVE_ERR("get scap(SDT) rawdata fail\n");
-                goto restore_reg;
-            }
-
-            FTS_TEST_SAVE_INFO("scap_rawdata in SDT mode:\n");
-            print_buffer(srawdata_tmp, temp_byte_num, tdata->sc_node.rx_num);
-
-            /* compare */
-            tx_check = ((sdt_mode == 1) || (sdt_mode == 3));
-            rx_check = ((sdt_mode == 2) || (sdt_mode == 3));
-            error3_result->error_data_cnt = 0;
-            for (i = 0; i < tdata->sc_node.node_num; i++) {
-                if (0 == tdata->node_valid_sc[i])
-                    continue;
-
-                if ((i == 0) || (i == tdata->sc_node.rx_num))
-                    continue;
-
-                if ((rx_check && (i < tdata->sc_node.rx_num)) || (tx_check && (i >= tdata->sc_node.rx_num))) {
-                    if (fts_ftest->result_scap_rawdata_sdt_max < srawdata_tmp[i])
-                        fts_ftest->result_scap_rawdata_sdt_max = srawdata_tmp[i];
-
-                    if (fts_ftest->result_scap_rawdata_sdt_min > srawdata_tmp[i])
-                        fts_ftest->result_scap_rawdata_sdt_min = srawdata_tmp[i];
-                    if ((srawdata_tmp[i] < thr->scap_rawdata_sdt_min[i]) ||
-                        (srawdata_tmp[i] > thr->scap_rawdata_sdt_max[i])) {
-                        FTS_TEST_SAVE_ERR("test fail,CH%d=%5d,range=(%5d,%5d)\n",
-                                          i + 1, srawdata_tmp[i],
-                                          thr->scap_rawdata_sdt_min[i],
-                                          thr->scap_rawdata_sdt_max[i]);
-                        error3_result->error_data[error3_result->error_data_cnt].col = i + 1;
-                        error3_result->error_data[error3_result->error_data_cnt].cur = srawdata_tmp[i];
-                        error3_result->error_data[error3_result->error_data_cnt].min = thr->scap_rawdata_sdt_min[i];
-                        error3_result->error_data[error3_result->error_data_cnt].max = thr->scap_rawdata_sdt_max[i];
-                        error3_result->error_data_cnt++;
-                        tmp3_result = false;
-                    }
-                }
-            }
-            srawdata_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        } else if ((thr->basic.scap_rawdata_sdt_check && sdt_mode) && (sdt_mode == 0x01)) {
-            FTS_TEST_SAVE_ERR("sdt mode is : 0x%x\n", sdt_mode);
-            tmp3_result = false;
-        }
-
-        /*hybrid check */
-        tmp4_result = true;
-        hybrid_mode = ((hc_sel >> 2) & 0x03);
-        if (thr->basic.scap_rawdata_hybrid_check && hybrid_mode) {
-            tdata->csv_item_cnt++;
-            tdata->csv_item_sraw |= 0x08;
-            srawdata_tmp = scap_rawdata + srawdata_cnt;
-            ret = get_rawdata_mc_sc_ft5883(HOV, srawdata_tmp, byte_num);
-            if (ret < 0) {
-                FTS_TEST_SAVE_ERR("get scap(hybrid) rawdata fail\n");
-                goto restore_reg;
-            }
-
-            FTS_TEST_SAVE_INFO("scap_rawdata in hybrid mode:\n");
-            show_data_mc_sc(srawdata_tmp);
-
-            /* compare */
-            tx_check = ((hybrid_mode == 1) || (hybrid_mode == 3));
-            rx_check = ((hybrid_mode == 2) || (hybrid_mode == 3));
-            error4_result->error_data_cnt = 0;
-            for (i = 0; i < tdata->sc_node.node_num; i++) {
-                if (0 == tdata->node_valid_sc[i])
-                    continue;
-
-                if ((i == 0) || (i == tdata->sc_node.rx_num))
-                    continue;
-
-                if (fts_ftest->result_scap_rawdata_hybrid_max < srawdata_tmp[i])
-                    fts_ftest->result_scap_rawdata_hybrid_max = srawdata_tmp[i];
-
-                if (fts_ftest->result_scap_rawdata_hybrid_min > srawdata_tmp[i])
-                    fts_ftest->result_scap_rawdata_hybrid_min = srawdata_tmp[i];
-                if ((srawdata_tmp[i] < thr->scap_rawdata_hybrid_min[i]) ||
-                    (srawdata_tmp[i] > thr->scap_rawdata_hybrid_max[i])) {
-                    FTS_TEST_SAVE_ERR("test fail,CH%d=%5d,range=(%5d,%5d)\n",
-                                      i + 1, srawdata_tmp[i],
-                                      thr->scap_rawdata_hybrid_min[i],
-                                      thr->scap_rawdata_hybrid_max[i]);
-                    error4_result->error_data[error4_result->error_data_cnt].col = i + 1;
-                    error4_result->error_data[error4_result->error_data_cnt].cur = srawdata_tmp[i];
-                    error4_result->error_data[error4_result->error_data_cnt].min = thr->scap_rawdata_hybrid_min[i];
-                    error4_result->error_data[error4_result->error_data_cnt].max = thr->scap_rawdata_hybrid_max[i];
-                    error4_result->error_data_cnt++;
-                    tmp4_result = false;
-                }
-            }
-            srawdata_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        }
-
-        /*normal diff mode*/
-        tmp5_result = true;
-        normal_diff_mode = ((hc_sel >> 4) & 0x03);
-        if (thr->basic.scap_rawdata_normal_diff_check && normal_diff_mode) {
-            tdata->csv_item_cnt++;
-            tdata->csv_item_sraw |= 0x10;
-            srawdata_tmp = scap_rawdata + srawdata_cnt;
-            ret = get_rawdata_mc_sc_ft5883(NORMAL_DIFF, srawdata_tmp, byte_num);
-            if (ret < 0) {
-                FTS_TEST_SAVE_ERR("get scap(normal diff) rawdata fail\n");
-                goto restore_reg;
-            }
-
-            FTS_TEST_SAVE_INFO("scap_rawdata in normal diff mode:\n");
-            show_data_mc_sc(srawdata_tmp);
-
-            /* compare */
-            tx_check = ((normal_diff_mode == 1) || (normal_diff_mode == 3));
-            rx_check = ((normal_diff_mode == 2) || (normal_diff_mode == 3));
-            error5_result->error_data_cnt = 0;
-            for (i = 0; i < tdata->sc_node.node_num; i++) {
-                if (0 == tdata->node_valid_sc[i])
-                    continue;
-
-                if ((i == 0) || (i == tdata->sc_node.rx_num))
-                    continue;
-
-                if (fts_ftest->result_scap_rawdata_normal_diff_max < srawdata_tmp[i])
-                    fts_ftest->result_scap_rawdata_normal_diff_max = srawdata_tmp[i];
-
-                if (fts_ftest->result_scap_rawdata_normal_diff_min > srawdata_tmp[i])
-                    fts_ftest->result_scap_rawdata_normal_diff_min = srawdata_tmp[i];
-                if ((srawdata_tmp[i] < thr->scap_rawdata_normal_diff_min[i]) ||
-                    (srawdata_tmp[i] > thr->scap_rawdata_normal_diff_max[i])) {
-                    FTS_TEST_SAVE_ERR("test fail,CH%d=%5d,range=(%5d,%5d)\n",
-                                      i + 1, srawdata_tmp[i],
-                                      thr->scap_rawdata_normal_diff_min[i],
-                                      thr->scap_rawdata_normal_diff_max[i]);
-                    error5_result->error_data[error5_result->error_data_cnt].col = i + 1;
-                    error5_result->error_data[error5_result->error_data_cnt].cur = srawdata_tmp[i];
-                    error5_result->error_data[error5_result->error_data_cnt].min = thr->scap_rawdata_normal_diff_min[i];
-                    error5_result->error_data[error5_result->error_data_cnt].max = thr->scap_rawdata_normal_diff_max[i];
-                    error5_result->error_data_cnt++;
-                    tmp5_result = false;
-                }
-            }
-            srawdata_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        }
-
-restore_reg:
-        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, fre);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set frequecy fail,ret=%d\n", ret);
-        }
-
-        /* wait fw state update */
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update fail\n");
-        }
-
-        ret = fts_test_write_reg(FACTORY_REG_DATA_TYPE, data_type);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set raw type fail,ret=%d\n", ret);
-        }
 test_err:
         if (ret < 0) {
-            fts_reset_proc_for_test(200);
+            fts_reset_proc(200);
             continue;
-        } else if (tmp_result && tmp2_result && tmp3_result && tmp4_result && tmp5_result)
+        } else
             break;
 
     }
 test_end:
 
-    if (tmp_result && tmp2_result && tmp3_result && tmp4_result && tmp5_result) {
+    if (tmp_result && tmp2_result) {
         *test_result = true;
         FTS_TEST_SAVE_INFO("\n------ scap rawdata test PASS\n");
     } else {
@@ -1875,13 +1187,12 @@ test_end:
     return ret;
 }
 
-static int ft5883_short_test(struct fts_test *tdata, bool *test_result)
+static int ft5672_short_test(struct fts_test *tdata, bool *test_result)
 {
     int ret = 0;
     int ch_num = 0;
     int i = 0;
     int short_res[SC_NUM_MAX + 1] = { 0 };
-    int short_res_offset[SC_NUM_MAX + 1] = { 0 };
     u8 ab_ch[SC_NUM_MAX + 1] = { 0 };
     bool ca_result = false;
     int test_count = 0;
@@ -1915,7 +1226,7 @@ static int ft5883_short_test(struct fts_test *tdata, bool *test_result)
         }
 
         /* get short resistance and exceptional channel */
-        ret = short_test_ch_to_all(tdata, short_res, short_res_offset, ab_ch, &ca_result);
+        ret = short_test_ch_to_all(tdata, short_res, ab_ch, &ca_result);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("short test of channel to all fails\n");
             goto test_err;
@@ -1930,9 +1241,9 @@ test_err:
         sys_delay(50);
 
         if (ret < 0) {
-            fts_reset_proc_for_test(200);
+            fts_reset_proc(200);
             continue;
-        } else if (ca_result)
+        } else
             break;
 
     }
@@ -1950,50 +1261,43 @@ test_end:
     return ret;
 }
 
-static int ft5883_initial_rawdata_test(struct fts_test *tdata, bool *test_result)
+static int ft5672_panel_differ_test(struct fts_test *tdata, bool *test_result)
 {
     int ret = 0;
     bool tmp_result = false;
     int i = 0;
-    //    int j = 0;
     u8 fre = 0;
     u8 g_cb = 0;
+    u8 normalize = 0;
     u8 data_type = 0;
-    int *initial_rawdata = NULL;
-    int *temp_initial_rawdata = NULL;
+    int *panel_differ = NULL;
     int test_count = 0;
     int csv_item_cnt = tdata->csv_item_cnt;
     struct mc_sc_threshold *thr = &tdata->ic.mc_sc.thr;
-    struct item_error_result *error_result = &tdata->initial_rawdata_error_result;
+    struct item_error_result *error_result = &tdata->panel_diff_error_result;
 
     FTS_TEST_FUNC_ENTER();
-    FTS_TEST_SAVE_INFO("\n============ Test Item: Initial Rawdata Test\n");
-    initial_rawdata = tdata->item5_data;
+    FTS_TEST_SAVE_INFO("\n============ Test Item: Panel Differ Test\n");
+    panel_differ = tdata->item5_data;
 
-    if (!initial_rawdata || !thr->initial_rawdata_min || !thr->initial_rawdata_max) {
-        FTS_TEST_SAVE_ERR("initial_rawdata_min/max is null\n");
+    if (!panel_differ || !thr->panel_differ_min || !thr->panel_differ_max) {
+        FTS_TEST_SAVE_ERR("panel_differ_h_min/max is null\n");
         ret = -EINVAL;
         goto test_end;
-    }
-
-    temp_initial_rawdata = fts_malloc(tdata->node.node_num * sizeof(int));
-    if (!temp_initial_rawdata) {
-        FTS_TEST_SAVE_ERR("memory temp_initial_rawdata malloc fails");
-        goto test_err;
     }
 
     for (test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
         tdata->csv_item_cnt = csv_item_cnt;
         tdata->csv_item_cnt++;
         tmp_result = false;
-        memset(initial_rawdata, 0, tdata->node.node_num * sizeof(int));
+        memset(panel_differ, 0, tdata->node.node_num * sizeof(int));
         ret = enter_factory_mode();
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("failed to enter factory mode,ret=%d\n", ret);
             goto test_err;
         }
 
-        /* Initial Rawdata test in mapping mode */
+        /* panel differ test in mapping mode */
         ret = mapping_switch(MAPPING);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("switch mapping fail,ret=%d\n", ret);
@@ -2007,7 +1311,7 @@ static int ft5883_initial_rawdata_test(struct fts_test *tdata, bool *test_result
             goto test_err;
         }
 
-        ret = fts_test_read_reg(FACTORY_REG_DATA_TYPE, &data_type);
+        ret = fts_test_read_reg(FACTORY_REG_DATA_SELECT, &data_type);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("read 0x5B fail,ret=%d\n", ret);
             goto test_err;
@@ -2019,8 +1323,14 @@ static int ft5883_initial_rawdata_test(struct fts_test *tdata, bool *test_result
             goto test_err;
         }
 
+        ret = fts_test_read_reg(FACTORY_REG_NORMALIZE, &normalize);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("read normalize fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
         /* set frequecy high */
-        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, thr->basic.initialRawdata_fre);
+        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, 0x81);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("set frequecy fail,ret=%d\n", ret);
             goto restore_reg;
@@ -2033,7 +1343,7 @@ static int ft5883_initial_rawdata_test(struct fts_test *tdata, bool *test_result
             goto restore_reg;
         }
 
-        ret = fts_test_write_reg(FACTORY_REG_DATA_TYPE, 0x01);
+        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, 0x0);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("set raw type fail,ret=%d\n", ret);
             goto restore_reg;
@@ -2051,37 +1361,38 @@ static int ft5883_initial_rawdata_test(struct fts_test *tdata, bool *test_result
             goto restore_reg;
         }
 
+        /* set to overall normalize */
+        ret = fts_test_write_reg(FACTORY_REG_NORMALIZE, 0x00);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("write normalize fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+
         /* get rawdata */
-        ret = get_rawdata(temp_initial_rawdata);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get rawdata fail\n");
-            goto restore_reg;
+        for (i = 0; i < 3; i++) {
+            ret = get_rawdata(panel_differ);
+            if (ret < 0) {
+                FTS_TEST_SAVE_ERR("get rawdata fail\n");
+                goto restore_reg;
+            }
         }
 
-        ret = get_rawdata_ft5883(tdata, initial_rawdata);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("get rawdata fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        fts_ftest->result_initial_rawdata_max = 0;
-        fts_ftest->result_initial_rawdata_min = 0xffff;
+        fts_ftest->result_panel_diff_max = 0;
+        fts_ftest->result_panel_diff_min = 0xffff;
         for (i = 0; i < tdata->node.node_num; i++) {
-            if (fts_ftest->result_initial_rawdata_max < initial_rawdata[i])
-                fts_ftest->result_initial_rawdata_max = initial_rawdata[i];
+            panel_differ[i] = panel_differ[i] / 10;
+            if (fts_ftest->result_panel_diff_max < panel_differ[i])
+                fts_ftest->result_panel_diff_max = panel_differ[i];
 
-            if (fts_ftest->result_initial_rawdata_min > initial_rawdata[i])
-                fts_ftest->result_initial_rawdata_min = initial_rawdata[i];
+            if (fts_ftest->result_panel_diff_min > panel_differ[i])
+                fts_ftest->result_panel_diff_min = panel_differ[i];
         }
 
         /* show test data */
-        show_data(initial_rawdata, false);
+        show_data(panel_differ, false);
 
         /* compare */
-        tmp_result = compare_array_new(error_result, initial_rawdata,
-                                       thr->initial_rawdata_min,
-                                       thr->initial_rawdata_max,
-                                       false);
+        tmp_result = compare_array_new(error_result, panel_differ, thr->panel_differ_min, thr->panel_differ_max, false);
 
 restore_reg:
         /* set the origin value */
@@ -2096,7 +1407,7 @@ restore_reg:
             FTS_TEST_SAVE_ERR("wait state update fail\n");
         }
 
-        ret = fts_test_write_reg(FACTORY_REG_DATA_TYPE, data_type);
+        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, data_type);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("set raw type fail,ret=%d\n", ret);
         }
@@ -2111,32 +1422,35 @@ restore_reg:
             FTS_TEST_SAVE_ERR("wait state update fail\n");
         }
 
+        ret = fts_test_write_reg(FACTORY_REG_NORMALIZE, normalize);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("restore normalize fail,ret=%d\n", ret);
+        }
+
 test_err:
         if (ret < 0) {
-            fts_reset_proc_for_test(200);
+            fts_reset_proc(200);
             continue;
-        } else if (tmp_result)
+        } else
             break;
     }
 
 test_end:
-    if (temp_initial_rawdata)
-        fts_free_proc(temp_initial_rawdata);
     /* result */
     if (tmp_result) {
         *test_result = true;
-        FTS_TEST_SAVE_INFO("------ Initial Rawdata test PASS\n");
+        FTS_TEST_SAVE_INFO("------ panel differ test PASS\n");
     } else {
         *test_result = false;
-        FTS_TEST_SAVE_ERR("------ Initial Rawdata test NG\n");
-        FTS_TEST_DBG("------ Initial Rawdata test NG");
+        FTS_TEST_SAVE_ERR("------ panel differ test NG\n");
+        FTS_TEST_DBG("------ panel differ test NG");
     }
 
     FTS_TEST_FUNC_EXIT();
     return ret;
 }
 
-static int ft5883_noise_test(struct fts_test *tdata, bool *test_result)
+static int ft5672_noise_test(struct fts_test *tdata, bool *test_result)
 {
     int ret = 0;
     bool tmp_result = false;
@@ -2183,17 +1497,15 @@ static int ft5883_noise_test(struct fts_test *tdata, bool *test_result)
         }
 
         /* save origin value */
-        if ( test_count == 0) {
-            ret = fts_test_read_reg(0x0D, &touch_value);
-            if (ret < 0) {
-                FTS_TEST_SAVE_ERR("read touch_value fail,ret=%d\n", ret);
-                goto test_err;
-            }
+        ret = fts_test_read_reg(0x0D, &touch_value);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("read touch_value fail,ret=%d\n", ret);
+            goto test_err;
+        }
 
-            FTS_TEST_INFO("noise(touch) value:%d", touch_value);
-            for (i = 0; i < tdata->node.node_num; i++) {
-                thr->noise_max[i] = touch_value * 4 * thr->noise_max[i] / 100;
-            }
+        FTS_TEST_INFO("noise(touch) value:%d", touch_value);
+        for (i = 0; i < tdata->node.node_num; i++) {
+            thr->noise_max[i] = touch_value * 4 * thr->noise_max[i] / 100;
         }
 
         ret = fts_test_read_reg(FACTORY_REG_FRE_LIST, &fre);
@@ -2221,18 +1533,12 @@ static int ft5883_noise_test(struct fts_test *tdata, bool *test_result)
         }
         FTS_TEST_INFO("fre:%d,data_sel:%d,reg1a:%d,reg1b:%d", fre, data_sel, reg1a_val, reg1b_val);
 
-
         ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, 0x01);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("set data_sel fail,ret=%d\n", ret);
             goto restore_reg;
         }
         sys_delay(10);
-
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update fail\n");
-        }
 
         ret = fts_test_write_reg(0x1A, 0x01);
         if (ret < 0) {
@@ -2255,19 +1561,10 @@ static int ft5883_noise_test(struct fts_test *tdata, bool *test_result)
             goto restore_reg;
         }
 
-        ret = fts_test_write_reg(0x1B, 0x01);
+        ret = get_noise_ft5672(tdata, &noise[0], 0x00, 0x01, false);
         if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set reg1B fail,ret=%d\n", ret);
+            FTS_TEST_SAVE_ERR("get noise fails,ret=%d\n", ret);
             goto restore_reg;
-        }
-        sys_delay(20);
-
-        for (i = 0; i < 3; i++) {
-            ret = get_noise_ft5883(tdata, &noise[0], 0x00, 0x01, false);
-            if (ret < 0) {
-                FTS_TEST_SAVE_ERR("get noise fails,ret=%d\n", ret);
-                goto restore_reg;
-            }
         }
 
         /* show test data */
@@ -2315,16 +1612,11 @@ restore_reg:
             FTS_TEST_SAVE_ERR("restore data_sel fail,ret=%d\n", ret);
         }
 
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update fail\n");
-        }
-
 test_err:
         if (ret < 0) {
-            fts_reset_proc_for_test(200);
+            fts_reset_proc(200);
             continue;
-        } else  if (tmp_result)
+        } else
             break;
 
     }
@@ -2341,25 +1633,19 @@ test_err:
     return ret;
 }
 
-static int ft5883_check_reset(void)
+static int ft5672_check_reset(void)
 {
-    int i = 0;
-    int ret = 0;
+	int i = 0;
+	int ret = 0;
     u8 value = 0;
-
-    ret = fts_reset_proc_for_test(50);
-    if (ret < 0) {
-        FTS_TEST_SAVE_ERR("reset fail,ret=%d\n", ret);
-        return -EIO;
-    }
-
+    fts_reset_proc(50);
     for (i = 0; i < 3; i++) {
         ret = fts_test_read_reg(0x9f, &value);
         if (ret < 0) {
             FTS_TEST_SAVE_ERR("read reg9f fail,ret=%d\n", ret);
         }
-        FTS_TEST_INFO("read reg9f=%x", value);
-        if (value == 0x83) {
+		FTS_TEST_INFO("read reg9f=%x", value);
+        if ((value == 0x72) || (value == 0x83)) {
             return 0;
         }
         msleep(50);
@@ -2367,86 +1653,76 @@ static int ft5883_check_reset(void)
     return -EIO;
 }
 
-static bool ft5883_ex_rst_test(void)
+static bool ft5672_ex_rst_test(void)
 {
     u8 value_1 = 0;
     u8 value_2 = 0;
     u8 value_3 = 0;
     int ret = 0;
     bool tmp_result = false;
-    int test_count = 0;
 
     FTS_TEST_SAVE_INFO("\n============ Test Item: RST Test\n");
-    for (test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
-        tmp_result = false;
-        ret = ft5883_check_reset();
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("check reset failed,ret=%d\n", ret);
-            goto out;
-        }
-
-        ret = fts_test_read_reg(0xad, &value_1);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("value_1 read reg 0xad fail,ret=%d\n", ret);
-            goto out;
-        }
-
-        ret = fts_test_write_reg(0xad, (value_1 + 1));
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("write reg 0xad fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        msleep(10);
-        ret = fts_test_read_reg(0xad, &value_2);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("value_2 read reg 0xad fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        FTS_TEST_INFO("value_1=%x,value_2=%x\n", value_1, value_2);
-        if (value_2 != (value_1 + 1)) {
-            FTS_TEST_SAVE_ERR("regad: read(%d)!=write(%d)", value_2, (value_1 + 1));
-            goto restore_reg;
-        }
-
-        ret = ft5883_check_reset();
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("check reset failed,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        ret = fts_test_read_reg(0xad, &value_3);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("after read reg 0xad fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        FTS_TEST_INFO("value_1=%x,value_3=%x\n", value_1, value_3);
-        if (value_1 == value_3) {
-            tmp_result = true;
-        } else {
-            tmp_result = false;
-            FTS_TEST_SAVE_ERR("value_befor=%x,value_after=%x\n", value_1, value_3);
-        }
-restore_reg:
-        fts_test_write_reg(0xad, value_1);
-out:
-        if (!tmp_result) {
-            fts_reset_proc_for_test(200);
-            continue;
-        } else {
-            break;
-        }
+    ret = ft5672_check_reset();
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("check reset failed,ret=%d\n", ret);
+        goto out;
     }
+
+    ret = fts_test_read_reg(0xad, &value_1);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("value_1 read reg 0xad fail,ret=%d\n", ret);
+        goto out;
+    }
+
+    ret = fts_test_write_reg(0xad, (value_1 + 1));
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("write reg 0xad fail,ret=%d\n", ret);
+        goto restore_reg;
+    }
+
+    msleep(10);
+    ret = fts_test_read_reg(0xad, &value_2);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("value_2 read reg 0xad fail,ret=%d\n", ret);
+        goto restore_reg;
+    }
+
+	FTS_TEST_INFO("value_1=%x,value_2=%x\n", value_1, value_2);
+    if (value_2 != (value_1 + 1)) {
+        FTS_TEST_SAVE_ERR("regad: read(%d)!=write(%d)", value_2, (value_1 + 1));
+        goto restore_reg;
+    }
+
+    ret = ft5672_check_reset();
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("check reset failed,ret=%d\n", ret);
+        goto restore_reg;
+    }
+
+    ret = fts_test_read_reg(0xad, &value_3);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("after read reg 0xad fail,ret=%d\n", ret);
+        goto restore_reg;
+    }
+
+    FTS_TEST_INFO("value_1=%x,value_3=%x\n", value_1, value_3);
+    if (value_1 == value_3) {
+        tmp_result = true;
+    } else {
+        tmp_result = false;
+        FTS_TEST_SAVE_ERR("value_befor=%x,value_after=%x\n", value_1, value_3);
+    }
+restore_reg:
+    fts_test_write_reg(0xad, value_1);
+out:
     return !!tmp_result;
 }
 
-static int ft5883_rst_test(struct fts_test *tdata, bool *test_result)
+static int ft5672_rst_test(struct fts_test *tdata, bool *test_result)
 {
     bool tmp_result1 = false;
 
-    tmp_result1 = ft5883_ex_rst_test();
+    tmp_result1 = ft5672_ex_rst_test();
 
     if (tmp_result1) {
         *test_result = true;
@@ -2457,290 +1733,6 @@ static int ft5883_rst_test(struct fts_test *tdata, bool *test_result)
     }
 
     return 0;
-}
-
-static int ft5883_auxiliary_freq_noise_test(struct fts_test *tdata, bool *test_result)
-{
-    int ret = 0;
-    bool tmp_result[6] = {false, false, false, false, false, false,};
-    int i = 0;
-    int j = 0;
-    u8 fre = 0;
-    u8 reg1a_val = 0;
-    u8 reg1b_val = 0;
-    u8 touch_value = 0;
-    u8 data_sel = 0;
-    u8 frame_h_byte = 0;
-    u8 frame_l_byte = 0;
-    u8 scan_freq = 0;
-    //int auxiliary_freq_noise_min = 0;
-    int auxiliary_freq_noise_max = 0;
-    int *noise = NULL;
-    int *temp_noise = NULL;
-    int test_count = 0;
-    int csv_item_cnt = tdata->csv_item_cnt;
-    struct mc_sc_threshold *thr = &tdata->ic.mc_sc.thr;
-    u8 scan_mode = thr->basic.auxiliary_fre_noise_scan_mode;
-
-    FTS_TEST_FUNC_ENTER();
-    FTS_TEST_SAVE_INFO("\n============ Test Item: Auxiliary Freq Noise Test\n");
-    noise = tdata->item7_data;
-
-
-    if (!noise ) {
-        FTS_TEST_SAVE_ERR("noise is null\n");
-        ret = -EINVAL;
-        goto test_err;
-    }
-
-    for (test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
-        tdata->csv_item_cnt = csv_item_cnt;
-        tdata->csv_item_cnt++;
-        tmp_result[0] = false;
-        tmp_result[1] = false;
-        tmp_result[2] = false;
-        tmp_result[3] = false;
-        tmp_result[4] = false;
-        tmp_result[5] = false;
-        memset(noise, 0, tdata->node.node_num * sizeof(int) * 6);
-
-        ret = enter_factory_mode();
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("failed to enter factory mode,ret=%d\n", ret);
-            goto test_err;
-        }
-
-        /* panel differ test in mapping mode */
-        ret = mapping_switch(MAPPING);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("switch mapping fail,ret=%d\n", ret);
-            goto test_err;
-        }
-
-        /* save origin value */
-        ret = fts_test_read_reg(0x0D, &touch_value);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("read touch_value fail,ret=%d\n", ret);
-            goto test_err;
-        }
-
-        FTS_TEST_INFO("noise(touch) value:%d", touch_value);
-
-        ret = fts_test_read_reg(FACTORY_REG_FRE_LIST, &fre);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("read 0x0A fail,ret=%d\n", ret);
-            goto test_err;
-        }
-
-        ret = fts_test_read_reg(FACTORY_REG_DATA_SELECT, &data_sel);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("read 0x06 fail,ret=%d\n", ret);
-            goto test_err;
-        }
-
-        ret = fts_test_read_reg(0x1A, &reg1a_val);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("read reg1a fail,ret=%d\n", ret);
-            goto test_err;
-        }
-
-        ret = fts_test_read_reg(0x1B, &reg1b_val);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("read reg1b fail,ret=%d\n", ret);
-            goto test_err;
-        }
-        FTS_TEST_INFO("fre:%d,data_sel:%d,reg1a:%d,reg1b:%d", fre, data_sel, reg1a_val, reg1b_val);
-
-
-        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, 0x01);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set data_sel fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-        sys_delay(FACTORY_TEST_DELAY);
-
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update fail\n");
-            goto restore_reg;
-        }
-
-        ret = fts_test_write_reg(0x1A, 0x01);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("set reg1A fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        frame_h_byte = BYTE_OFF_8(thr->basic.auxiliary_fre_noise_framenum);
-        frame_l_byte = BYTE_OFF_0(thr->basic.auxiliary_fre_noise_framenum);
-        FTS_TEST_INFO("noise frame num:%d,%d", frame_h_byte, frame_l_byte);
-        ret = fts_test_write_reg(0x1c, frame_h_byte);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("write 0x1c fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        ret = fts_test_write_reg(0x1d, frame_l_byte);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("write 0x1d fail,ret=%d\n", ret);
-            goto restore_reg;
-        }
-
-        tdata->csv_item_af_noise = 0;
-        for (i = 0; i < 6; i++) {
-            tmp_result[i] = true;
-            switch (i) {
-            case 0:
-                if (thr->basic.auxiliary_fre_noise_test_fre0) {
-                    FTS_TEST_INFO("switch to freq %d to test noise", i);
-                    scan_freq = 0;
-                    temp_noise = noise + tdata->node.node_num * i;
-                    tdata->csv_item_af_noise |= (1 << i);
-                    auxiliary_freq_noise_max =
-                        touch_value * thr->basic.auxiliary_fre_noise_test_fre0_threshold;
-                } else {
-                    continue;
-                }
-                break;
-            case 1:
-                if (thr->basic.auxiliary_fre_noise_test_fre1) {
-                    FTS_TEST_INFO("switch to freq %d to test noise", i);
-                    scan_freq = 1;
-                    temp_noise = noise + tdata->node.node_num * i;
-                    tdata->csv_item_af_noise |= (1 << i);
-                    auxiliary_freq_noise_max =
-                        touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre1_threshold / 100;
-
-                } else {
-                    continue;
-                }
-                break;
-            case 2:
-                if (thr->basic.auxiliary_fre_noise_test_fre2) {
-                    FTS_TEST_INFO("switch to freq %d to test noise", i);
-                    scan_freq = 2;
-                    temp_noise = noise + tdata->node.node_num * i;
-                    tdata->csv_item_af_noise |= (1 << i);
-                    auxiliary_freq_noise_max =
-                        touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre2_threshold / 100;
-                } else {
-                    continue;
-                }
-                break;
-            case 3:
-                if (thr->basic.auxiliary_fre_noise_test_fre3) {
-                    FTS_TEST_INFO("switch to freq %d to test noise", i);
-                    scan_freq = 3;
-                    temp_noise = noise + tdata->node.node_num * i;
-                    tdata->csv_item_af_noise |= (1 << i);
-                    auxiliary_freq_noise_max =
-                        touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre3_threshold / 100;
-                } else {
-                    continue;
-                }
-                break;
-            case 4:
-                if (thr->basic.auxiliary_fre_noise_test_fre4) {
-                    FTS_TEST_INFO("switch to freq %d to test noise", i);
-                    scan_freq = 4;
-                    temp_noise = noise + tdata->node.node_num * i;
-                    tdata->csv_item_af_noise |= (1 << i);
-                    auxiliary_freq_noise_max =
-                        touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre4_threshold / 100;
-                } else {
-                    continue;
-                }
-                break;
-            case 5:
-                if (thr->basic.auxiliary_fre_noise_test_fre5) {
-                    FTS_TEST_INFO("switch to freq %d to test noise", i);
-                    scan_freq = 5;
-                    temp_noise = noise + tdata->node.node_num * i;
-                    tdata->csv_item_af_noise |= (1 << i);
-                    auxiliary_freq_noise_max =
-                        touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre5_threshold / 100;
-                } else {
-                    continue;
-                }
-                break;
-            }
-
-            ret = get_noise_ft5883(tdata, temp_noise, scan_freq, scan_mode, false);
-            if (ret < 0) {
-                FTS_TEST_SAVE_ERR("get noise fails,ret=%d\n", ret);
-                goto restore_reg;
-            }
-
-            /* show test data */
-            show_data(temp_noise, false);
-
-            /* compare */
-            tmp_result[i] = compare_data_new(&tdata->af_noise_error_result[i], temp_noise, 0, auxiliary_freq_noise_max, 0, 0,
-                                             false);
-
-            fts_ftest->result_af_noise_max[i] = 0;
-            fts_ftest->result_af_noise_min[i] = 0xffff;
-            for (j = 0; j < tdata->node.node_num; j++) {
-                if (fts_ftest->result_af_noise_max[i] < temp_noise[j])
-                    fts_ftest->result_af_noise_max[i] = temp_noise[j];
-
-                if (fts_ftest->result_af_noise_min[i] > temp_noise[j])
-                    fts_ftest->result_af_noise_min[i] = temp_noise[j];
-            }
-        }
-
-
-restore_reg:
-        /* set the origin value */
-        ret = fts_test_write_reg(0x1A, reg1a_val);
-        if (ret) {
-            FTS_TEST_SAVE_ERR("restore reg1a fail,ret=%d\n", ret);
-        }
-
-        ret = fts_test_write_reg(0x1B, reg1b_val);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("restore reg1b fail,ret=%d\n", ret);
-        }
-
-        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, fre);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("restore 0x0A fail,ret=%d\n", ret);
-        }
-
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update 0 fail\n");
-        }
-
-        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, data_sel);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("restore data_sel fail,ret=%d\n", ret);
-        }
-
-        ret = wait_state_update(TEST_RETVAL_AA);
-        if (ret < 0) {
-            FTS_TEST_SAVE_ERR("wait state update 1 fail\n");
-        }
-
-test_err:
-        if (ret < 0) {
-            fts_reset_proc_for_test(200);
-            continue;
-        } else if (tmp_result[0] && tmp_result[1] && tmp_result[2] && tmp_result[3] && tmp_result[4] && tmp_result[5])
-            break;
-
-    }
-    /* result */
-    if (tmp_result[0] && tmp_result[1] && tmp_result[2] && tmp_result[3] && tmp_result[4] && tmp_result[5]) {
-        *test_result = true;
-        FTS_TEST_SAVE_INFO("------ Auxiliary Freq noise test PASS\n");
-    } else {
-        *test_result = false;
-        FTS_TEST_SAVE_ERR("------ Auxiliary Freq noise test NG\n");
-    }
-
-    FTS_TEST_FUNC_EXIT();
-    return ret;
 }
 
 static int get_rawshift_fre_data(struct fts_test *tdata, int *data, uint8_t fre, int frame_num, bool *test_result)
@@ -2757,7 +1749,6 @@ static int get_rawshift_fre_data(struct fts_test *tdata, int *data, uint8_t fre,
         ret = -EINVAL;
         goto test_err;
     }
-
     temp_rawdata = fts_malloc(tdata->node.node_num * sizeof(int));
     if (!temp_rawdata) {
         FTS_TEST_SAVE_ERR("memory temp_rawdata malloc fails");
@@ -2784,6 +1775,7 @@ static int get_rawshift_fre_data(struct fts_test *tdata, int *data, uint8_t fre,
         FTS_TEST_SAVE_ERR("scan fail\n");
         goto test_err;
     }
+
     for (i = 0; i < 3; i++) {
         /* lost 3 frames, in order to obtain stable data */
         ret = get_rawdata(temp_rawdata);
@@ -2817,10 +1809,9 @@ test_err:
     *test_result = result;
 
     return ret;
-
 }
 
-static int ft5883_rawshift_fre_test(struct fts_test *tdata, bool *test_result)
+static int ft5672_rawshift_fre_test(struct fts_test *tdata, bool *test_result)
 {
     int ret = 0;
     int i = 0;
@@ -2880,7 +1871,7 @@ static int ft5883_rawshift_fre_test(struct fts_test *tdata, bool *test_result)
         fts_ftest->result_srawfreq_min_max = 0;
         fts_ftest->result_srawfreq_min_min = 0xffff;
 
-        for ( i = 0; i < 6; i++ ) {
+        for (i = 0; i < 6; i++) {
             fts_ftest->result_srawfreq_max[i] = 0;
             fts_ftest->result_srawfreq_min[i] = 0xffff;
             result[i] = true;
@@ -2956,19 +1947,18 @@ static int ft5883_rawshift_fre_test(struct fts_test *tdata, bool *test_result)
             fre_cnt += tdata->node.node_num;
         }
 
-
         if (tdata->csv_item_srawfre) {
             tdata->csv_item_srawfre |= 0x40 | 0x80 | 0x100;
             tmp_result = true;
-            for (i = 0; i <  tdata->node.node_num; i++) {
+            for (i = 0; i < tdata->node.node_num; i++) {
                 rawdata_avg_max_min[i] = abs(rawdata_avg_max[i] - rawdata_avg_min[i]);
             }
 
             /* show test data */
             show_data(rawdata_avg_max_min, false);
             /* compare */
-            tmp_result = compare_data_new(&tdata->rawshift_freq_error_result, rawdata_avg_max_min, 0,
-                                          thr->basic.rawshift_fre_threshold, 0, 0, false);
+            tmp_result =
+                compare_data_new(&tdata->rawshift_freq_error_result, rawdata_avg_max_min, 0, thr->basic.rawshift_fre_threshold, 0, 0, false);
             for (j = 0; j < tdata->node.node_num; j++) {
                 if (fts_ftest->result_srawfreq_avg_max < rawdata_avg_max_min[j])
                     fts_ftest->result_srawfreq_avg_max = rawdata_avg_max_min[j];
@@ -2979,9 +1969,9 @@ static int ft5883_rawshift_fre_test(struct fts_test *tdata, bool *test_result)
 
 test_err:
         if (ret < 0) {
-            fts_reset_proc_for_test(200);
+            fts_reset_proc(200);
             continue;
-        } else if (tmp_result && result[0] && result[1] && result[2] && result[3] && result[4] && result[5])
+        } else
             break;
     }
 
@@ -2997,7 +1987,7 @@ test_err:
     return ret;
 }
 
-static int ft5883_rawshift_pic_test(struct fts_test *tdata, bool *test_result, int type)
+static int ft5672_rawshift_pic_test(struct fts_test *tdata, bool *test_result, int type)
 {
     int ret = 0;
     int i = 0;
@@ -3005,9 +1995,9 @@ static int ft5883_rawshift_pic_test(struct fts_test *tdata, bool *test_result, i
     bool result1 = false;
     bool result2 = false;
     struct mc_sc_threshold *thr = &fts_ftest->ic.mc_sc.thr;
-    //int *rawshift_pic_data = NULL;
-    int *rawdata_avg_black = tdata->raws_data_pic[1];
+    // int *rawshift_pic_data = NULL;
     int *rawdata_avg_white = tdata->raws_data_pic[0];
+    int *rawdata_avg_black = tdata->raws_data_pic[1];
     int *rawdata_avg_wb = tdata->raws_data_pic[2];
     int frame_num = thr->basic.rawshift_pic_frames;
     int test_count = 0;
@@ -3064,7 +2054,7 @@ static int ft5883_rawshift_pic_test(struct fts_test *tdata, bool *test_result, i
         if (tdata->csv_item_srawpic == 0x03) {
             result2 = true;
             tdata->csv_item_srawpic |= 0x04;
-            //rawdata_avg_wb = rawshift_pic_data + tdata->node.node_num * 2;
+            // rawdata_avg_wb = rawshift_pic_data + tdata->node.node_num * 2;
             for (i = 0; i < tdata->node.node_num; i++) {
                 rawdata_avg_wb[i] = abs(rawdata_avg_black[i] - rawdata_avg_white[i]);
             }
@@ -3073,8 +2063,7 @@ static int ft5883_rawshift_pic_test(struct fts_test *tdata, bool *test_result, i
             show_data(rawdata_avg_wb, false);
 
             /* compare */
-            result2 = compare_data_new(&tdata->rawshift_pic_error_result, rawdata_avg_wb, 0, thr->basic.rawshift_pic_threshold, 0,
-                                       0, false);
+            result2 = compare_data_new(&tdata->rawshift_pic_error_result, rawdata_avg_wb, 0, thr->basic.rawshift_pic_threshold, 0, 0, false);
             fts_ftest->result_srawpic_wb_max = 0;
             fts_ftest->result_srawpic_black_max = 0;
             fts_ftest->result_srawpic_white_max = 0;
@@ -3098,12 +2087,11 @@ static int ft5883_rawshift_pic_test(struct fts_test *tdata, bool *test_result, i
             }
         }
 
-
 test_err:
         if (ret < 0) {
-            fts_reset_proc_for_test(200);
+            fts_reset_proc(200);
             continue;
-        } else if (((tdata->csv_item_srawpic & 0x04)&&result2) || ((type == 0) && result0) || ((type == 1) && result0))
+        } else
             break;
     }
 
@@ -3111,37 +2099,127 @@ test_err:
         if (result2) {
             FTS_TEST_SAVE_INFO("rawshift pic is OK\n");
             *test_result = true;
+            ret = true;
         } else {
             FTS_TEST_SAVE_INFO("rawshift pic is NG\n");
             *test_result = false;
+            ret = false;
         }
     } else {
         if (type == 0) {
             if (result0) {
-                FTS_TEST_SAVE_INFO("rawshift pic block is OK\n");
+                FTS_TEST_SAVE_INFO("rawshift pic black is OK\n");
                 *test_result = true;
+                ret = true;
             } else {
-                FTS_TEST_SAVE_INFO("rawshift pic block is NG\n");
+                FTS_TEST_SAVE_INFO("rawshift pic black is NG\n");
                 *test_result = false;
+                ret = false;
             }
         } else if (type == 1) {
             if (result0) {
                 FTS_TEST_SAVE_INFO("rawshift pic white is OK\n");
                 *test_result = true;
+                ret = true;
             } else {
                 FTS_TEST_SAVE_INFO("rawshift pic white is NG\n");
                 *test_result = false;
+                ret = false;
             }
         }
     }
 
     return ret;
 }
+static int malloc_item_data(struct fts_test *tdata)
+{
+    if (!tdata->item1_data) {
+        tdata->item1_data = fts_malloc(tdata->node.node_num * sizeof(int));
+        if (!tdata->item1_data) {
+            FTS_TEST_SAVE_ERR("memory malloc fails");
+            return -ENOMEM;
+        }
+    }
 
+    if (!tdata->item2_data) {
+        tdata->item2_data = fts_malloc(tdata->node.node_num * sizeof(int) * 2);
+        if (!tdata->item2_data) {
+            FTS_TEST_SAVE_ERR("memory malloc fails");
+            return -ENOMEM;
+        }
+    }
+
+    if (!tdata->item3_data) {
+        tdata->item3_data = fts_malloc(tdata->sc_node.node_num * sizeof(int) * 6);
+        if (!tdata->item3_data) {
+            FTS_TEST_SAVE_ERR("memory malloc fails");
+            return -ENOMEM;
+        }
+    }
+
+    if (!tdata->item4_data) {
+        tdata->item4_data = fts_malloc(tdata->sc_node.node_num * sizeof(int) * 3);
+        if (!tdata->item4_data) {
+            FTS_TEST_SAVE_ERR("memory malloc fails");
+            return -ENOMEM;
+        }
+    }
+
+    if (!tdata->item5_data) {
+        tdata->item5_data = fts_malloc(tdata->node.node_num * sizeof(int));
+        if (!tdata->item5_data) {
+            FTS_TEST_SAVE_ERR("memory malloc fails");
+            return -ENOMEM;
+        }
+    }
+
+    if (!tdata->item6_data) {
+        tdata->item6_data = fts_malloc(tdata->node.node_num * sizeof(int));
+        if (!tdata->item6_data) {
+            FTS_TEST_SAVE_ERR("memory malloc fails");
+            return -ENOMEM;
+        }
+    }
+
+    if (!tdata->item7_data) {
+        tdata->item7_data = fts_malloc(tdata->node.node_num * sizeof(int) * 6);
+        if (!tdata->item7_data) {
+            FTS_TEST_SAVE_ERR("memory malloc fails");
+            return -ENOMEM;
+        }
+    }
+
+    if (!tdata->item10_data) {
+        tdata->item10_data = fts_malloc(tdata->node.node_num * sizeof(int) * 15);
+        if (!tdata->item10_data) {
+            FTS_TEST_SAVE_ERR("memory malloc fails");
+            return -ENOMEM;
+        }
+    }
+
+    return 0;
+}
+
+static void free_item_data(struct fts_test *tdata)
+{
+
+    fts_free(tdata->item1_data);
+    fts_free(tdata->item2_data);
+    fts_free(tdata->item3_data);
+    fts_free(tdata->item4_data);
+    fts_free(tdata->item5_data);
+    fts_free(tdata->item6_data);
+    fts_free(tdata->item7_data);
+    // fts_free(tdata->item9_data);
+    fts_free(tdata->item10_data);
+}
+
+/*not use now*/
 static int fts_rawshift_fre_test(void)
 {
     int ret = 0;
     bool tmp_result = false;
+    // int test_count = 0;
     struct fts_test *tdata = fts_ftest;
     struct mc_sc_testitem *test_item = &tdata->ic.mc_sc.u.item;
 
@@ -3152,7 +2230,7 @@ static int fts_rawshift_fre_test(void)
     }
 
     if (true == test_item->rawshift_test) {
-        ret = ft5883_rawshift_fre_test(tdata, &tmp_result);
+        ret = ft5672_rawshift_fre_test(tdata, &tmp_result);
         if ((ret < 0) || (false == tmp_result)) {
             return false;
         }
@@ -3168,9 +2246,14 @@ static int fts_rawshift_pic_black_test(void)
     struct fts_test *tdata = fts_ftest;
     struct mc_sc_testitem *test_item = &tdata->ic.mc_sc.u.item;
 
+    ret = malloc_item_data(tdata);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("memory malloc fails");
+        return -ENOMEM;
+    }
 
     if (true == test_item->rawshift_test) {
-        ret = ft5883_rawshift_pic_test(tdata, &tmp_result, 0);
+        ret = ft5672_rawshift_pic_test(tdata, &tmp_result, 0);
         if ((ret < 0) || (false == tmp_result)) {
             return false;
         }
@@ -3186,8 +2269,14 @@ static int fts_rawshift_pic_white_test(void)
     struct fts_test *tdata = fts_ftest;
     struct mc_sc_testitem *test_item = &tdata->ic.mc_sc.u.item;
 
+    ret = malloc_item_data(tdata);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("memory malloc fails");
+        return -ENOMEM;
+    }
+
     if (true == test_item->rawshift_test) {
-        ret = ft5883_rawshift_pic_test(tdata, &tmp_result, 1);
+        ret = ft5672_rawshift_pic_test(tdata, &tmp_result, 1);
         if ((ret < 0) || (false == tmp_result)) {
             return false;
         }
@@ -3196,75 +2285,702 @@ static int fts_rawshift_pic_white_test(void)
     return tmp_result;
 }
 
-static int malloc_item_data(struct fts_test *tdata)
+static int ft5672_auxiliary_freq_noise_test(struct fts_test *tdata, bool *test_result)
 {
-    tdata->item1_data = fts_malloc(tdata->node.node_num * sizeof(int));
-    if (!tdata->item1_data) {
-        FTS_TEST_SAVE_ERR("memory malloc fails");
-        return -ENOMEM;
+    int ret = 0;
+    bool tmp_result[6] = {
+        false, false, false, false, false, false,
+    };
+    int i = 0;
+    int j = 0;
+    u8 fre = 0;
+    u8 reg1a_val = 0;
+    u8 reg1b_val = 0;
+    u8 touch_value = 0;
+    u8 data_sel = 0;
+    u8 frame_h_byte = 0;
+    u8 frame_l_byte = 0;
+    u8 scan_freq = 0;
+    // int auxiliary_freq_noise_min = 0;
+    int auxiliary_freq_noise_max = 0;
+    int *noise = NULL;
+    int *temp_noise = NULL;
+    int test_count = 0;
+    int csv_item_cnt = tdata->csv_item_cnt;
+    struct mc_sc_threshold *thr = &tdata->ic.mc_sc.thr;
+    u8 scan_mode = thr->basic.auxiliary_fre_noise_scan_mode;
+
+    FTS_TEST_FUNC_ENTER();
+    FTS_TEST_SAVE_INFO("\n============ Test Item: Auxiliary Freq Noise Test\n");
+    noise = tdata->item7_data;
+
+    if (!noise) {
+        FTS_TEST_SAVE_ERR("noise is null\n");
+        ret = -EINVAL;
+        goto test_err;
     }
 
-    tdata->item2_data = fts_malloc(tdata->node.node_num * sizeof(int) * 2);
-    if (!tdata->item2_data) {
-        FTS_TEST_SAVE_ERR("memory malloc fails");
-        return -ENOMEM;
+    for (test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
+        tdata->csv_item_cnt = csv_item_cnt;
+        tdata->csv_item_cnt++;
+        tmp_result[0] = false;
+        tmp_result[1] = false;
+        tmp_result[2] = false;
+        tmp_result[3] = false;
+        tmp_result[4] = false;
+        tmp_result[5] = false;
+        memset(noise, 0, tdata->node.node_num * sizeof(int) * 6);
+
+        ret = enter_factory_mode();
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("failed to enter factory mode,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        /* panel differ test in mapping mode */
+        ret = mapping_switch(MAPPING);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("switch mapping fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        /* save origin value */
+        ret = fts_test_read_reg(0x0D, &touch_value);
+        if (ret) {
+            FTS_TEST_SAVE_ERR("read touch_value fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        FTS_TEST_INFO("noise(touch) value:%d", touch_value);
+
+        ret = fts_test_read_reg(FACTORY_REG_FRE_LIST, &fre);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("read 0x0A fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        ret = fts_test_read_reg(FACTORY_REG_DATA_SELECT, &data_sel);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("read 0x06 fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        ret = fts_test_read_reg(0x1A, &reg1a_val);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("read reg1a fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        ret = fts_test_read_reg(0x1B, &reg1b_val);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("read reg1b fail,ret=%d\n", ret);
+            goto test_err;
+        }
+        FTS_TEST_INFO("fre:%d,data_sel:%d,reg1a:%d,reg1b:%d", fre, data_sel, reg1a_val, reg1b_val);
+
+        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, 0x01);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("set data_sel fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+        sys_delay(FACTORY_TEST_DELAY);
+
+        ret = wait_state_update(TEST_RETVAL_AA);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("wait state update fail\n");
+            goto restore_reg;
+        }
+
+        ret = fts_test_write_reg(0x1A, 0x01);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("set reg1A fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+
+        frame_h_byte = BYTE_OFF_8(thr->basic.auxiliary_fre_noise_framenum);
+        frame_l_byte = BYTE_OFF_0(thr->basic.auxiliary_fre_noise_framenum);
+        FTS_TEST_INFO("noise frame num:%d,%d", frame_h_byte, frame_l_byte);
+        ret = fts_test_write_reg(0x1c, frame_h_byte);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("write 0x1c fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+
+        ret = fts_test_write_reg(0x1d, frame_l_byte);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("write 0x1d fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+
+        tdata->csv_item_af_noise = 0;
+        for (i = 0; i < 6; i++) {
+            tmp_result[i] = true;
+            switch (i) {
+            case 0:
+                if (thr->basic.auxiliary_fre_noise_test_fre0) {
+                    FTS_TEST_INFO("switch to freq %d to test noise", i);
+                    scan_freq = 0;
+                    temp_noise = noise + tdata->node.node_num * i;
+                    tdata->csv_item_af_noise |= (1 << i);
+                    auxiliary_freq_noise_max = touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre0_threshold / 100;
+                } else {
+                    continue;
+                }
+                break;
+            case 1:
+                if (thr->basic.auxiliary_fre_noise_test_fre1) {
+                    FTS_TEST_INFO("switch to freq %d to test noise", i);
+                    scan_freq = 1;
+                    temp_noise = noise + tdata->node.node_num * i;
+                    tdata->csv_item_af_noise |= (1 << i);
+                    auxiliary_freq_noise_max = touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre1_threshold / 100;
+                } else {
+                    continue;
+                }
+                break;
+            case 2:
+                if (thr->basic.auxiliary_fre_noise_test_fre2) {
+                    FTS_TEST_INFO("switch to freq %d to test noise", i);
+                    scan_freq = 2;
+                    temp_noise = noise + tdata->node.node_num * i;
+                    tdata->csv_item_af_noise |= (1 << i);
+                    auxiliary_freq_noise_max = touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre2_threshold / 100;
+                } else {
+                    continue;
+                }
+                break;
+            case 3:
+                if (thr->basic.auxiliary_fre_noise_test_fre3) {
+                    FTS_TEST_INFO("switch to freq %d to test noise", i);
+                    scan_freq = 3;
+                    temp_noise = noise + tdata->node.node_num * i;
+                    tdata->csv_item_af_noise |= (1 << i);
+                    auxiliary_freq_noise_max = touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre3_threshold / 100;
+                } else {
+                    continue;
+                }
+                break;
+            case 4:
+                if (thr->basic.auxiliary_fre_noise_test_fre4) {
+                    FTS_TEST_INFO("switch to freq %d to test noise", i);
+                    scan_freq = 4;
+                    temp_noise = noise + tdata->node.node_num * i;
+                    tdata->csv_item_af_noise |= (1 << i);
+                    auxiliary_freq_noise_max = touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre4_threshold / 100;
+                } else {
+                    continue;
+                }
+                break;
+            case 5:
+                if (thr->basic.auxiliary_fre_noise_test_fre5) {
+                    FTS_TEST_INFO("switch to freq %d to test noise", i);
+                    scan_freq = 5;
+                    temp_noise = noise + tdata->node.node_num * i;
+                    tdata->csv_item_af_noise |= (1 << i);
+                    auxiliary_freq_noise_max = touch_value * 4 * thr->basic.auxiliary_fre_noise_test_fre5_threshold / 100;
+                    // FTS_TEST_SAVE_INFO("thr->basic.auxiliary_fre_noise_test_fre5 = %d, auxiliary_freq_noise_max = %d, touch_value = %d\n", \
+                    //  thr->basic.auxiliary_fre_noise_test_fre5, auxiliary_freq_noise_max, touch_value);
+                } else {
+                    continue;
+                }
+                break;
+            }
+
+            ret = get_noise_ft5672(tdata, temp_noise, scan_freq, scan_mode, false);
+            if (ret < 0) {
+                FTS_TEST_SAVE_ERR("get noise fails,ret=%d\n", ret);
+                goto restore_reg;
+            }
+
+            /* show test data */
+            show_data(temp_noise, false);
+
+            /* compare */
+            tmp_result[i] = compare_data_new(&tdata->af_noise_error_result[i], temp_noise, 0, auxiliary_freq_noise_max, 0, 0, false);
+
+            fts_ftest->result_af_noise_max[i] = 0;
+            fts_ftest->result_af_noise_min[i] = 0xffff;
+            for (j = 0; j < tdata->node.node_num; j++) {
+                if (fts_ftest->result_af_noise_max[i] < temp_noise[j])
+                    fts_ftest->result_af_noise_max[i] = temp_noise[j];
+
+                if (fts_ftest->result_af_noise_min[i] > temp_noise[j])
+                    fts_ftest->result_af_noise_min[i] = temp_noise[j];
+            }
+        }
+
+restore_reg:
+        /* set the origin value */
+        ret = fts_test_write_reg(0x1A, reg1a_val);
+        if (ret) {
+            FTS_TEST_SAVE_ERR("restore reg1a fail,ret=%d\n", ret);
+        }
+
+        ret = fts_test_write_reg(0x1B, reg1b_val);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("restore reg1b fail,ret=%d\n", ret);
+        }
+
+        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, fre);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("restore 0x0A fail,ret=%d\n", ret);
+        }
+
+        ret = wait_state_update(TEST_RETVAL_AA);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("wait state update fail\n");
+        }
+
+        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, data_sel);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("restore data_sel fail,ret=%d\n", ret);
+        }
+
+test_err:
+        if (ret < 0) {
+            fts_reset_proc(200);
+            continue;
+        } else
+            break;
+
+    }
+    /* result */
+    if (tmp_result[0] && tmp_result[1] && tmp_result[2] && tmp_result[3] && tmp_result[4] && tmp_result[5]) {
+        *test_result = true;
+        FTS_TEST_SAVE_INFO("------ Auxiliary Freq noise test PASS\n");
+    } else {
+        *test_result = false;
+        FTS_TEST_SAVE_ERR("------ Auxiliary Freq noise test NG\n");
     }
 
-    tdata->item3_data = fts_malloc((tdata->sc_node.node_num + tdata->sc_node.rx_num + 1) * sizeof(int) * 10);
-    if (!tdata->item3_data) {
-        FTS_TEST_SAVE_ERR("memory malloc fails");
-        return -ENOMEM;
+    FTS_TEST_FUNC_EXIT();
+    return ret;
+}
+
+static int ft5672_jump_freq_noise_test(struct fts_test *tdata, bool *test_result)
+{
+    int ret = 0;
+    bool tmp_result[15] = {false};
+    int i = 0;
+    int j = 0;
+    int m = 0;
+    u8 fre = 0;
+    u8 reg1a_val = 0;
+    u8 reg1b_val = 0;
+    u8 reg59_val = 0;
+    u8 touch_value = 0;
+    u8 data_sel = 0;
+    u8 frame_h_byte = 0;
+    u8 frame_l_byte = 0;
+    u8 scan_freq = 0;
+    // int jump_freq_noise_min = 0;
+    int jump_freq_noise_max = 0;
+    int *noise = NULL;
+    int *temp_noise = NULL;
+    int tmp_cnt = 0;
+    int csv_cnt = 0;
+    int csv_item_cnt = tdata->csv_item_cnt;
+    int test_count = 0;
+    struct mc_sc_threshold *thr = &tdata->ic.mc_sc.thr;
+    u8 scan_mode = thr->basic.jump_fre_noise_scan_mode;
+
+    FTS_TEST_FUNC_ENTER();
+    FTS_TEST_SAVE_INFO("\n============ Test Item: Jump Freq Noise Test\n");
+    noise = tdata->item10_data;
+    for (test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
+        tdata->csv_item_cnt = csv_item_cnt;
+        tdata->csv_item_cnt++;
+
+        if (!noise) {
+            FTS_TEST_SAVE_ERR("noise is null\n");
+            ret = -EINVAL;
+            goto test_err;
+        }
+        memset(noise, 0, tdata->node.node_num * sizeof(int) * 15);
+        for (i = 0; i < 15; i++)
+            tmp_result[i] = false;
+
+        ret = enter_factory_mode();
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("failed to enter factory mode,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        /* panel differ test in mapping mode */
+        ret = mapping_switch(MAPPING);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("switch mapping fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        /* save origin value */
+        ret = fts_test_read_reg(0x0D, &touch_value);
+        if (ret) {
+            FTS_TEST_SAVE_ERR("read touch_value fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        FTS_TEST_INFO("noise(touch) value:%d", touch_value);
+
+        ret = fts_test_read_reg(FACTORY_REG_FRE_LIST, &fre);
+        if (ret) {
+            FTS_TEST_SAVE_ERR("read 0x0A fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        ret = fts_test_read_reg(FACTORY_REG_DATA_SELECT, &data_sel);
+        if (ret) {
+            FTS_TEST_SAVE_ERR("read 0x06 fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        ret = fts_test_read_reg(0x1A, &reg1a_val);
+        if (ret) {
+            FTS_TEST_SAVE_ERR("read reg1a fail,ret=%d\n", ret);
+            goto test_err;
+        }
+
+        ret = fts_test_read_reg(0x1B, &reg1b_val);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("read reg1b fail,ret=%d\n", ret);
+            goto test_err;
+        }
+        FTS_TEST_INFO("fre:%d,data_sel:%d,reg1a:%d,reg1b:%d", fre, data_sel, reg1a_val, reg1b_val);
+
+        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, 0x01);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("set data_sel fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+        sys_delay(FACTORY_TEST_DELAY);
+
+        ret = wait_state_update(TEST_RETVAL_AA);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("wait state update fail\n");
+            goto restore_reg;
+        }
+
+        ret = fts_test_write_reg(0x1A, 0x01);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("set reg1A fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+
+        frame_h_byte = BYTE_OFF_8(thr->basic.jump_fre_noise_framenum);
+        frame_l_byte = BYTE_OFF_0(thr->basic.jump_fre_noise_framenum);
+        FTS_TEST_INFO("noise frame num:%d,%d", frame_h_byte, frame_l_byte);
+        ret = fts_test_write_reg(0x1c, frame_h_byte);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("write 0x1c fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+
+        ret = fts_test_write_reg(0x1d, frame_l_byte);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("write 0x1d fail,ret=%d\n", ret);
+            goto restore_reg;
+        }
+
+        tmp_cnt = 0;
+        csv_cnt = 0;
+        for (i = 0; i < 5; i++) {
+            switch (i) {
+            case 0:
+                if (!thr->basic.jump_fre_noise_test_fre0) {
+                    continue;
+                }
+                break;
+
+            case 1:
+                if (!thr->basic.jump_fre_noise_test_fre1) {
+                    continue;
+                }
+                break;
+
+            case 2:
+                if (!thr->basic.jump_fre_noise_test_fre2) {
+                    continue;
+                }
+                break;
+
+            case 3:
+                if (!thr->basic.jump_fre_noise_test_fre3) {
+                    continue;
+                }
+                break;
+
+            case 4:
+                if (!thr->basic.jump_fre_noise_test_fre4) {
+                    continue;
+                }
+                break;
+
+            default:
+                continue;
+                break;
+            }
+
+            for (j = i + 1; j < 6; j++) {
+                tmp_cnt = csv_cnt;
+                tmp_result[tmp_cnt] = true;
+                csv_cnt++;
+                switch (j) {
+                case 1:
+                    if (thr->basic.jump_fre_noise_test_fre1) {
+                        FTS_TEST_INFO("freq %d jump to freq %d to test noise", i, j);
+                        scan_freq = 1;
+                    } else {
+                        continue;
+                    }
+                    break;
+
+                case 2:
+                    if (thr->basic.jump_fre_noise_test_fre2) {
+                        FTS_TEST_INFO("freq %d jump to freq %d to test noise", i, j);
+                        scan_freq = 2;
+                    } else {
+                        continue;
+                    }
+                    break;
+
+                case 3:
+                    if (thr->basic.jump_fre_noise_test_fre3) {
+                        FTS_TEST_INFO("freq %d jump to freq %d to test noise", i, j);
+                        scan_freq = 3;
+                    } else {
+                        continue;
+                    }
+                    break;
+
+                case 4:
+                    if (thr->basic.jump_fre_noise_test_fre4) {
+                        FTS_TEST_INFO("freq %d jump to freq %d to test noise", i, j);
+                        scan_freq = 4;
+                    } else {
+                        continue;
+                    }
+                    break;
+
+                case 5:
+                    if (thr->basic.jump_fre_noise_test_fre5) {
+                        FTS_TEST_INFO("freq %d jump to freq %d to test noise", i, j);
+                        scan_freq = 5;
+                    } else {
+                        continue;
+                    }
+                    break;
+
+                default:
+                    continue;
+                    break;
+                }
+
+                tdata->csv_item_jf_noise |= (1 << (tmp_cnt));
+                temp_noise = noise + tdata->node.node_num * tmp_cnt;
+
+                ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, i);
+                if (ret < 0) {
+                    FTS_TEST_SAVE_ERR("set frequecy fail,ret=%d\n", ret);
+                    goto restore_reg;
+                }
+                sys_delay(FACTORY_TEST_DELAY);
+                ret = wait_state_update(TEST_RETVAL_AA);
+                if (ret < 0) {
+                    FTS_TEST_SAVE_ERR("wait state update fail\n");
+                    goto restore_reg;
+                }
+
+                ret = get_noise_ft5672(tdata, temp_noise, scan_freq, scan_mode, true);
+
+                if (ret < 0) {
+                    FTS_TEST_SAVE_ERR("get noise fails,ret=%d\n", ret);
+                    goto restore_reg;
+                }
+
+                FTS_TEST_SAVE_INFO("freq %d jump to freq %d to test noise\n", i, j);
+                /* show test data */
+                show_data(temp_noise, false);
+
+                jump_freq_noise_max = thr->basic.jump_fre_noise_test_fre_threshold[tmp_cnt] * touch_value;
+                /* compare */
+                tmp_result[tmp_cnt] = compare_data_new(&tdata->jf_noise_error_result[tmp_cnt], temp_noise, 0, jump_freq_noise_max, 0, 0, false);
+
+                ret = fts_test_write_reg(0x59, 0x00);
+                if (ret < 0) {
+                    FTS_TEST_SAVE_ERR("set 0x59 to 0x00 fail,ret=%d\n", ret);
+                    goto restore_reg;
+                }
+                sys_delay(FACTORY_TEST_DELAY);
+
+                for (m = 0; m < 30; m++) {
+                    ret = fts_test_read_reg(0x59, &reg59_val);
+                    if (ret < 0) {
+                        FTS_TEST_SAVE_ERR("read 0x59 fail,ret=%d\n", ret);
+                        continue;
+                    }
+
+                    if (reg59_val == 0x00) {
+                        break;
+                    } else {
+                        sys_delay(FACTORY_TEST_DELAY);
+                    }
+                }
+
+                if (m >= 30) {
+                    FTS_TEST_SAVE_ERR("read 0x59 fail, reg59_val=%d\n", reg59_val);
+                    goto restore_reg;
+                }
+
+                fts_ftest->result_jf_noise_max[tmp_cnt] = 0;
+                fts_ftest->result_jf_noise_min[tmp_cnt] = 0xffff;
+                for (m = 0; m < tdata->node.node_num; m++) {
+                    if (fts_ftest->result_jf_noise_max[tmp_cnt] < temp_noise[m])
+                        fts_ftest->result_jf_noise_max[tmp_cnt] = temp_noise[m];
+
+                    if (fts_ftest->result_jf_noise_min[tmp_cnt] > temp_noise[m])
+                        fts_ftest->result_jf_noise_min[tmp_cnt] = temp_noise[m];
+                }
+            }
+        }
+
+restore_reg:
+        if (ret < 0) {
+            tmp_result[tmp_cnt] = false;
+        }
+
+        /* set the origin value */
+        ret = fts_test_write_reg(0x1A, reg1a_val);
+        if (ret) {
+            FTS_TEST_SAVE_ERR("restore reg1a fail,ret=%d\n", ret);
+        }
+
+        ret = fts_test_write_reg(0x1B, reg1b_val);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("restore reg1b fail,ret=%d\n", ret);
+        }
+
+        ret = fts_test_write_reg(FACTORY_REG_FRE_LIST, fre);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("restore 0x0A fail,ret=%d\n", ret);
+        }
+
+        ret = wait_state_update(TEST_RETVAL_AA);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("wait state update fail\n");
+        }
+
+        ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, data_sel);
+        if (ret < 0) {
+            FTS_TEST_SAVE_ERR("restore data_sel fail,ret=%d\n", ret);
+        }
+
+test_err:
+        if (ret < 0) {
+            fts_reset_proc(200);
+            continue;
+        } else
+            break;
+
     }
 
-    tdata->item4_data = fts_malloc((tdata->sc_node.node_num + tdata->sc_node.rx_num + 1) * sizeof(int) * 5);
-    if (!tdata->item4_data) {
-        FTS_TEST_SAVE_ERR("memory malloc fails");
-        return -ENOMEM;
+    /* result */
+    for (i = 0; i < 15; i++) {
+        if (tmp_result[i] == false) {
+            *test_result = false;
+            FTS_TEST_SAVE_ERR("------ Jump Freq noise test NG\n");
+            break;
+        }
     }
 
-    tdata->item5_data = fts_malloc(tdata->node.node_num * sizeof(int));
-    if (!tdata->item5_data) {
-        FTS_TEST_SAVE_ERR("memory malloc fails");
-        return -ENOMEM;
+    if (i >= 15) {
+        *test_result = true;
+        FTS_TEST_SAVE_INFO("------ Jump Freq noise test PASS\n");
+    }
+    FTS_TEST_FUNC_EXIT();
+    return ret;
+}
+
+static int ft5672_read_lockdown(u8 *lockdown_info, u32 len)
+{
+    int ret = 0;
+    int i = 0;
+    int j = 0;
+    u8 val[64] = {0};
+    bool result = false;
+    u8 cmd = 0x90;
+
+    for (i = 0; i < 5; i++) {
+        if ( i < 2) {
+            fts_test_write_reg(0xFC, 0xAA);
+            msleep(5);
+            fts_test_write_reg(0xFC, 0x55);
+            msleep(80);
+        } else {
+            fts_reset_proc(10);
+        }
+
+        ret = fts_test_write_command(0x55);
+        if (ret < 0) {
+            FTS_TEST_ERROR("write 0x55 fail!!!");
+            fts_reset_proc(200);
+            continue;
+        }
+        msleep(8);
+        fts_test_read(cmd, val, 2);
+        if (ret < 0) {
+            FTS_TEST_ERROR("read 0x90 fail!!!");
+            fts_reset_proc(200);
+            continue;
+        }
+
+        if ((val[0] == 0x00) || (val[0] == 0xFF) || (val[0] == 0xEF)) {
+            continue;
+        } else {
+            FTS_TEST_INFO("read boot id: val[0x%x%x]", val[0], val[1]);
+        }
+
+        val[0] = 0x01;
+        val[1] = 0xF8;
+        val[2] = 0x00;
+        ret = fts_test_write(0xAC, val, 3);
+        if (ret < 0) {
+            FTS_TEST_ERROR("set read addr fail!!!");
+            fts_reset_proc(200);
+            continue;
+        }
+
+        msleep(5);
+
+        ret = fts_test_read(0x03, val, len);
+        if (ret < 0) {
+            FTS_TEST_ERROR("read lockdown info fail!!!");
+            fts_reset_proc(200);
+            continue;
+        } else {
+            for (j = 0; j < len; j++) {
+                lockdown_info[j] = val[j];
+            }
+            result = true;
+            break;
+        }
     }
 
-    tdata->item6_data = fts_malloc(tdata->node.node_num * sizeof(int));
-    if (!tdata->item6_data) {
-        FTS_TEST_SAVE_ERR("memory malloc fails");
-        return -ENOMEM;
+    if (i >= 3) {
+        result = false;
     }
 
-    tdata->item7_data = fts_malloc(tdata->node.node_num * sizeof(int) * 6);
-    if (!tdata->item7_data) {
-        FTS_TEST_SAVE_ERR("memory malloc fails");
-        return -ENOMEM;
+    if (result == true) {
+        FTS_TEST_SAVE_INFO("------ read lockdown PASS\n\n");
+    } else {
+        FTS_TEST_SAVE_ERR("------ read lockdown NG\n");
     }
 
-    tdata->item10_data = fts_malloc(tdata->node.node_num * sizeof(int) * 15);
-    if (!tdata->item10_data) {
-        FTS_TEST_SAVE_ERR("memory malloc fails");
-        return -ENOMEM;
-    }
-
-
+    fts_test_write_command(0x07);
+    msleep(200);
     return 0;
 }
 
-static void free_item_data(struct fts_test *tdata)
-{
-    fts_free(tdata->item1_data);
-    fts_free(tdata->item2_data);
-    fts_free(tdata->item3_data);
-    fts_free(tdata->item4_data);
-    fts_free(tdata->item5_data);
-    fts_free(tdata->item6_data);
-    fts_free(tdata->item7_data);
-    fts_free(tdata->item8_data);
-    //fts_free(tdata->item9_data);
-    fts_free(tdata->item10_data);
-}
-
-static int start_test_ft5883(void)
+static int start_test_ft5672(void)
 {
     int ret = 0;
     struct fts_test *tdata = fts_ftest;
@@ -3291,14 +3007,14 @@ static int start_test_ft5883(void)
 
     /* rawdata test */
     if (true == test_item->rawdata_test) {
-        ret = ft5883_rawdata_test(tdata, &temp_result);
+        ret = ft5672_rawdata_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result)) {
             tdata->itemresult |= RAWDATA_TEST_RESULT;
         }
     }
 
     if (true == test_item->rawdata_uniformity_test) {
-        ret = ft5883_uniformity_test(tdata, &temp_result);
+        ret = ft5672_uniformity_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result)) {
             tdata->itemresult |= UNIFORMITY_TEST_RESULT;
         }
@@ -3306,7 +3022,7 @@ static int start_test_ft5883(void)
 
     /* scap_cb test */
     if (true == test_item->scap_cb_test) {
-        ret = ft5883_scap_cb_test(tdata, &temp_result);
+        ret = ft5672_scap_cb_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result)) {
             tdata->itemresult |= CB_TEST_RESULT;
         }
@@ -3314,147 +3030,108 @@ static int start_test_ft5883(void)
 
     /* scap_rawdata test */
     if (true == test_item->scap_rawdata_test) {
-        ret = ft5883_scap_rawdata_test(tdata, &temp_result);
+        ret = ft5672_scap_rawdata_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result)) {
             tdata->itemresult |= SCAP_RAWDATA_TEST_RESULT;
         }
     }
 
     if (true == test_item->short_test) {
-        ret = ft5883_short_test(tdata, &temp_result);
+        ret = ft5672_short_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result)) {
             tdata->itemresult |= SHORT_TEST_RESULT;
         }
     }
 
-    /* initial rawdata test */
-    if (true == test_item->initial_rawdata_test) {
-        ret = ft5883_initial_rawdata_test(tdata, &temp_result);
+    /* panel differ test */
+    if (true == test_item->panel_differ_test) {
+        ret = ft5672_panel_differ_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result)) {
-            tdata->itemresult |= INITIAL_RAWDATA_TEST_RESULT;
+            tdata->itemresult |= PANEL_DIFF_TEST_RESULT;
         }
     }
 
     if (true == test_item->noise_test) {
-        ret = ft5883_noise_test(tdata, &temp_result);
+        ret = ft5672_noise_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result)) {
             tdata->itemresult |= NOISE_TEST_RESULT;
         }
     }
 
     if (true == test_item->auxiliary_freq_noise_test) {
-        ret = ft5883_auxiliary_freq_noise_test(tdata, &temp_result);
+        ret = ft5672_auxiliary_freq_noise_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result)) {
             tdata->itemresult |= AF_NOISE_TEST_RESULT;
         }
     }
 
+    if (true == test_item->jump_freq_noise_test) {
+        ret = ft5672_jump_freq_noise_test(tdata, &temp_result);
+        if ((ret < 0) || (false == temp_result)) {
+            tdata->itemresult |= JUMP_NOISE_TEST_RESULT;
+        }
+    }
+
     if (true == test_item->reset_pin_test) {
-        ret = ft5883_rst_test(tdata, &temp_result);
+        ret = ft5672_rst_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result)) {
             tdata->itemresult |= RST_TEST_RESULT;
         }
     }
 
+    if (true == test_item->rawshift_test) {
+        if (tdata->result_rawshift_pic_white == TEST_RESULT_FAIL || tdata->result_rawshift_pic_black == TEST_RESULT_FAIL) {
+            tdata->itemresult |= RAW_SHIFT_RESULT;
+        }
+    }
+
     /* restore mapping state */
     fts_test_write_reg(FACTORY_REG_NOMAPPING, tdata->mapping);
-
     FTS_TEST_INFO("============Test result: 0x%x", tdata->itemresult);
-    if (tdata->itemresult)
+    if (tdata->itemresult) {
         test_result = false;
-
+    }
+    //finish self test
+    enter_work_mode();
+    ft5672_read_lockdown(fts_ftest->lockdown_info, sizeof(fts_ftest->lockdown_info));
     FTS_TEST_FUNC_EXIT();
     return test_result;
 }
 
-static int read_lockdown_info(u8 *lockdown_info, u8 offset)
+static int fts_open_test(void)
 {
     int ret = 0;
-    int i = 0;
-    u8 *val = lockdown_info;
-    u8 reg70 = 0;
+    struct fts_test *tdata = fts_ftest;
+    struct mc_sc_testitem *test_item = &tdata->ic.mc_sc.u.item;
+    bool temp_result = false;
+    bool test_result = true;
+    FTS_TEST_FUNC_ENTER();
+    ret = fts_test_read_reg(0x14, &tdata->fre_num);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("read fre_num fails");
+        return ret;
+    }
+    FTS_TEST_INFO("fre_num:%d", tdata->fre_num);
 
-	if (!lockdown_info) {
-		FTS_TEST_ERROR("lockdown_info is NULL!!!");
-		return false;
-	}
-
-	enter_factory_mode();
-	fts_test_write_reg(0x71, offset);
-	fts_test_write_reg(0x72, 0x30);
-	fts_test_write_reg(0x70, 0x01);
-	for (i = 0; i < 3; i++) {
-		msleep(100);
-		fts_test_read_reg(0x70, &reg70);
-		if (reg70 == 0xAA) {
-			break;
-		}
-
-	}
-
-	if (i >= 3) {
-		return false;
-	}
-	ret = fts_test_read(0x73, val, 0x10);
-	if (ret < 0) {
-		FTS_TEST_ERROR("read lockdown info fail!!!");
-		return false;
-	}
-
-    return true;
-}
-static int ft5883_read_lockdown(u8 *lockdown_info, u32 len)
-{
-    int i = 0;
-    int j = 0;
-    int m = 0;
-    u8 val[64] = { 0 };
-    bool result = false;
-	int offset = 0;
-	u8 info_offset[3] = {0x31, 0x35, 0x39};
-
-
-    for (i = 0; i < 3; i++) {
-        offset = 0;
-	    for (j = 0; j < 3; j++) {
-		   if (read_lockdown_info(&val[offset], info_offset[j])) {
-				offset += 16;
-		   } else {
-				continue;
-		   }
-        }
-
-        if (offset != 0x30) {
-            FTS_TEST_ERROR("read lockdown info fail!!!");
-            continue;
-        } else {
-            for (m = 0x30 - 1; m > 0; m--) {
-                if (val[m] != 0xFF) {
-                    break;
-                }
-            }
-            for (j = 0; j < len; j++) {
-                lockdown_info[j] = val[(m / 16) * 16 + j];
-            }
-            result = true;
-            break;
-        }
+    ret = malloc_item_data(tdata);
+    if (ret < 0) {
+        FTS_TEST_SAVE_ERR("memory malloc fails");
+        return -ENOMEM;
     }
 
-    if (i >= 3) {
-        result = false;
+    /* panel differ test */
+    if (true == test_item->panel_differ_test) {
+        ret = ft5672_panel_differ_test(tdata, &temp_result);
+        if ((ret < 0) || (false == temp_result))
+            test_result = false;
     }
-
-    if (result == true) {
-        FTS_TEST_SAVE_INFO("------ read lockdown PASS\n\n");
-    } else {
-        FTS_TEST_SAVE_ERR("------ read lockdown NG\n");
-    }
-
-    fts_test_write_command(0x08);
-    msleep(200);
-    enter_factory_mode();
-    return 0;
+    if (test_result == true)
+        ret = SELFTEST_PASS;
+    else
+        ret = SELFTEST_FAIL;
+    fts_test_write_reg(FACTORY_REG_NOMAPPING, tdata->mapping);
+    FTS_TEST_FUNC_EXIT();
+    return ret;
 }
 
 static int fts_short_test(void)
@@ -3484,7 +3161,7 @@ static int fts_short_test(void)
     }
     /* short test */
     if (true == test_item->short_test) {
-        ret = ft5883_short_test(tdata, &temp_result);
+        ret = ft5672_short_test(tdata, &temp_result);
         if ((ret < 0) || (false == temp_result))
             test_result = false;
     }
@@ -3506,7 +3183,6 @@ static int fts_spi_test(void)
     u8 chip_id[2] = { 0 };
     int cnt = 0;
     int test_count = 0;
-
     FTS_TEST_FUNC_ENTER();
     for (test_count = 0; test_count < FTS_TEST_MAX; test_count++) {
         ret = fts_test_read_reg(0x14, &tdata->fre_num);
@@ -3547,14 +3223,13 @@ static int fts_spi_test(void)
                 break;
             }
         } while (cnt < 10);
-
 test_err:
         if (test_count >= (FTS_TEST_MAX - 1)) {
             ret = SELFTEST_FAIL;
             break;
         } else {
             if (ret < 0) {
-                fts_reset_proc_for_test(200);
+                fts_reset_proc(200);
                 continue;
             } else
                 break;
@@ -3566,42 +3241,19 @@ test_err:
     return ret;
 }
 
-static int param_init_ft5883(void)
+static int param_init_ft5672(void)
 {
     struct mc_sc_threshold *thr = &fts_ftest->ic.mc_sc.thr;
-
-    get_value_basic("SCapCbTest_SDT_Min", &thr->basic.scap_cb_sdt_min);
-    get_value_basic("SCapCbTest_SDT_Max", &thr->basic.scap_cb_sdt_max);
-    get_value_basic("ScapCBTest_SDT", &thr->basic.scap_cb_sdt_check);
-    get_value_basic("SCapCbTest_HyBrid_Min", &thr->basic.scap_cb_hybrid_min);
-    get_value_basic("SCapCbTest_HyBrid_Max", &thr->basic.scap_cb_hybrid_max);
-    get_value_basic("ScapCBTest_SetHyBrid", &thr->basic.scap_cb_hybrid_check);
-    get_value_basic("SCapCbTest_NormalDiff_Min", &thr->basic.scap_cb_normal_diff_min);
-    get_value_basic("SCapCbTest_NormalDiff_Max", &thr->basic.scap_cb_normal_diff_max);
-    get_value_basic("ScapCBTest_NormalDiff", &thr->basic.scap_cb_normal_diff_check);
-    FTS_TEST_INFO("CB,On(%d,%d),Off(%d,%d),SDT(%d,%d),hybrid(%d,%d),Normal_diff(%d,%d)",
-                  thr->basic.scap_cb_on_min, thr->basic.scap_cb_on_max,
-                  thr->basic.scap_cb_off_min, thr->basic.scap_cb_off_max,
-                  thr->basic.scap_cb_sdt_min, thr->basic.scap_cb_sdt_max,
-                  thr->basic.scap_cb_hybrid_min, thr->basic.scap_cb_hybrid_max,
-                  thr->basic.scap_cb_normal_diff_min, thr->basic.scap_cb_normal_diff_max);
 
     get_value_basic("SCapCbTest_ON_Global_Cb_Min", &thr->basic.scap_cb_on_gcb_min);
     get_value_basic("SCapCbTest_ON_Global_Cb_Max", &thr->basic.scap_cb_on_gcb_max);
     get_value_basic("SCapCbTest_OFF_Global_Cb_Min", &thr->basic.scap_cb_off_gcb_min);
     get_value_basic("SCapCbTest_OFF_Global_Cb_Max", &thr->basic.scap_cb_off_gcb_max);
-    get_value_basic("SCapCbTest_SDT_Global_Cb_Min", &thr->basic.scap_cb_sdt_gcb_min);
-    get_value_basic("SCapCbTest_SDT_Global_Cb_Max", &thr->basic.scap_cb_sdt_gcb_max);
-    get_value_basic("SCapCbTest_HyBrid_Global_Cb_Min", &thr->basic.scap_cb_hybrid_gcb_min);
-    get_value_basic("SCapCbTest_HyBrid_Global_Cb_Max", &thr->basic.scap_cb_hybrid_gcb_max);
-    get_value_basic("SCapCbTest_NormalDiff_Global_Cb_Min", &thr->basic.scap_cb_normal_diff_gcb_min);
-    get_value_basic("SCapCbTest_NormalDiff_Global_Cb_Max", &thr->basic.scap_cb_normal_diff_gcb_max);
-    FTS_TEST_INFO("GCB,On(%d,%d),Off(%d,%d),SDT(%d,%d),hybrid(%d,%d),Normal_diff(%d,%d)",
-                  thr->basic.scap_cb_on_gcb_min, thr->basic.scap_cb_on_gcb_max,
-                  thr->basic.scap_cb_off_gcb_min, thr->basic.scap_cb_off_gcb_max,
-                  thr->basic.scap_cb_sdt_gcb_min, thr->basic.scap_cb_sdt_gcb_max,
-                  thr->basic.scap_cb_hybrid_gcb_min, thr->basic.scap_cb_hybrid_gcb_max,
-                  thr->basic.scap_cb_normal_diff_gcb_min, thr->basic.scap_cb_normal_diff_gcb_max);
+    get_value_basic("SCapCbTest_High_Global_Cb_Min", &thr->basic.scap_cb_hi_gcb_min);
+    get_value_basic("SCapCbTest_High_Global_Cb_Max", &thr->basic.scap_cb_hi_gcb_max);
+    FTS_TEST_INFO("GCB,On(%d,%d),Off(%d,%d),High(%d,%d)", thr->basic.scap_cb_on_gcb_min, thr->basic.scap_cb_on_gcb_max,
+                  thr->basic.scap_cb_off_gcb_min, thr->basic.scap_cb_off_gcb_max, thr->basic.scap_cb_hi_gcb_min,
+                  thr->basic.scap_cb_hi_gcb_max);
 
     get_value_basic("SCapCbTest_ON_Cf_Cb_Min", &thr->basic.scap_cb_on_cf_min);
     get_value_basic("SCapCbTest_ON_Cf_Cb_Max", &thr->basic.scap_cb_on_cf_max);
@@ -3610,40 +3262,25 @@ static int param_init_ft5883(void)
     get_value_basic("SCapCbTest_High_Cf_Cb_Min", &thr->basic.scap_cb_hi_cf_min);
     get_value_basic("SCapCbTest_High_Cf_Cb_Max", &thr->basic.scap_cb_hi_cf_max);
 
-    get_value_basic("SCapRawDataTest_SDT_Min", &thr->basic.scap_rawdata_sdt_min);
-    get_value_basic("SCapRawDataTest_SDT_Max", &thr->basic.scap_rawdata_sdt_max);
-    get_value_basic("SCapRawDataTest_SetSDT", &thr->basic.scap_rawdata_sdt_check);
-    get_value_basic("SCapRawDataTest_HyBrid_Min", &thr->basic.scap_rawdata_hybrid_min);
-    get_value_basic("SCapRawDataTest_HyBrid_Max", &thr->basic.scap_rawdata_hybrid_max);
-    get_value_basic("SCapRawDataTest_SetHyBrid", &thr->basic.scap_rawdata_hybrid_check);
-    get_value_basic("SCapRawDataTest_NormalDiff_Min", &thr->basic.scap_rawdata_normal_diff_min);
-    get_value_basic("SCapRawDataTest_NormalDiff_Max", &thr->basic.scap_rawdata_normal_diff_max);
-    get_value_basic("SCapRawDataTest_SetNormalDiff", &thr->basic.scap_rawdata_normal_diff_check);
-    FTS_TEST_INFO("Scap raw data,SDT(%d,%d),hybrid(%d,%d),Normal_diff(%d,%d)",
-                  thr->basic.scap_rawdata_sdt_min, thr->basic.scap_rawdata_sdt_max,
-                  thr->basic.scap_rawdata_hybrid_min, thr->basic.scap_rawdata_hybrid_max,
-                  thr->basic.scap_rawdata_normal_diff_min, thr->basic.scap_rawdata_normal_diff_max);
-
-    get_value_basic("InitialRawdataTest_Min", &thr->basic.initial_rawdata_min);
-    get_value_basic("InitialRawdataTest_Max", &thr->basic.initial_rawdata_max);
-    get_value_basic("InitialRawdataTest_Fre", &thr->basic.initialRawdata_fre);
-
     get_value_basic("NoiseTest_Max", &thr->basic.noise_max);
     get_value_basic("NoiseTest_Frames", &thr->basic.noise_framenum);
     get_value_basic("NoiseTest_FwNoiseMode", &thr->basic.noise_mode);
     get_value_basic("Polling_Frequency", &thr->basic.noise_polling);
-    FTS_TEST_INFO("noise_max:%d,frame_num:%d,noise_mode:%d,polling:%d", thr->basic.noise_max,
-                  thr->basic.noise_framenum, thr->basic.noise_mode, thr->basic.noise_polling);
+    FTS_TEST_INFO("noise_max:%d,frame_num:%d,noise_mode:%d,polling:%d", thr->basic.noise_max, thr->basic.noise_framenum,
+                  thr->basic.noise_mode, thr->basic.noise_polling);
 
-    get_value_basic("RawShift_Fre", &thr->basic.rawshift_fre);
-    get_value_basic("RawShift_Fre_Frames", &thr->basic.rawshift_fre_frames);
-    get_value_basic("RawShift_Fre_Threshold", &thr->basic.rawshift_fre_threshold);
-    get_value_basic("RawShift_Fre_Fre0", &thr->basic.rawshift_fre_fre0);
-    get_value_basic("RawShift_Fre_Fre1", &thr->basic.rawshift_fre_fre1);
-    get_value_basic("RawShift_Fre_Fre2", &thr->basic.rawshift_fre_fre2);
-    get_value_basic("RawShift_Fre_Fre3", &thr->basic.rawshift_fre_fre3);
-    get_value_basic("RawShift_Fre_Fre4", &thr->basic.rawshift_fre_fre4);
-    get_value_basic("RawShift_Fre_Fre5", &thr->basic.rawshift_fre_fre5);
+    /*not use*/
+    // get_value_basic("RawShift_Fre", &thr->basic.rawshift_fre);
+    // get_value_basic("RawShift_Fre_Frames", &thr->basic.rawshift_fre_frames);
+    // get_value_basic("RawShift_Fre_Threshold",
+    // &thr->basic.rawshift_fre_threshold); get_value_basic("RawShift_Fre_Fre0",
+    // &thr->basic.rawshift_fre_fre0); get_value_basic("RawShift_Fre_Fre1",
+    // &thr->basic.rawshift_fre_fre1); get_value_basic("RawShift_Fre_Fre2",
+    // &thr->basic.rawshift_fre_fre2); get_value_basic("RawShift_Fre_Fre3",
+    // &thr->basic.rawshift_fre_fre3); get_value_basic("RawShift_Fre_Fre4",
+    // &thr->basic.rawshift_fre_fre4); get_value_basic("RawShift_Fre_Fre5",
+    // &thr->basic.rawshift_fre_fre5);
+
     get_value_basic("RawShift_PIC", &thr->basic.rawshift_pic);
     get_value_basic("RawShift_PIC_Frames", &thr->basic.rawshift_pic_frames);
     get_value_basic("RawShift_PIC_Threshold", &thr->basic.rawshift_pic_threshold);
@@ -3669,34 +3306,54 @@ static int param_init_ft5883(void)
     get_value_basic("Auxiliary_Fre_Noise_Test_Fre5", &thr->basic.auxiliary_fre_noise_test_fre5);
     get_value_basic("Auxiliary_Fre_Noise_Test_Fre5_Threshold", &thr->basic.auxiliary_fre_noise_test_fre5_threshold);
 
-    ft5883_read_lockdown(fts_ftest->lockdown_info, sizeof(fts_ftest->lockdown_info));
+    get_value_basic("Jump_Fre_Noise_Test_Scan_Mode", &thr->basic.jump_fre_noise_scan_mode);
+    get_value_basic("Jump_Fre_Noise_Test_Frames", &thr->basic.jump_fre_noise_framenum);
+
+    get_value_basic("Jump_Fre_Noise_Test_Fre0", &thr->basic.jump_fre_noise_test_fre0);
+    get_value_basic("Jump_Fre_Noise_Test_Fre1", &thr->basic.jump_fre_noise_test_fre1);
+    get_value_basic("Jump_Fre_Noise_Test_Fre2", &thr->basic.jump_fre_noise_test_fre2);
+    get_value_basic("Jump_Fre_Noise_Test_Fre3", &thr->basic.jump_fre_noise_test_fre3);
+    get_value_basic("Jump_Fre_Noise_Test_Fre4", &thr->basic.jump_fre_noise_test_fre4);
+    get_value_basic("Jump_Fre_Noise_Test_Fre5", &thr->basic.jump_fre_noise_test_fre5);
+    get_value_basic("Jump_Fre_Noise_Test_Fre01_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[0]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre02_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[1]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre03_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[2]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre04_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[3]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre05_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[4]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre12_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[5]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre13_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[6]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre14_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[7]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre15_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[8]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre23_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[9]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre24_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[10]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre25_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[11]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre34_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[12]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre35_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[13]);
+    get_value_basic("Jump_Fre_Noise_Test_Fre45_Threshold", &thr->basic.jump_fre_noise_test_fre_threshold[14]);
 
     return 0;
 }
 
-static void save_data_ft5883(char *buf, int *data_length)
+static void save_data_ft5672(char *buf, int *data_length)
 {
     struct fts_test *tdata = fts_ftest;
     struct item_error_result *rawdata_result = &tdata->rawdata_error_result;
     struct item_error_result *noise_result = &tdata->noise_error_result;
     struct item_error_result *tx_linearity_result = &tdata->tx_linearity_error_result;
     struct item_error_result *rx_linearity_result = &tdata->rx_linearity_error_result;
+    struct item_error_result *panel_diff_result = &tdata->panel_diff_error_result;
     struct item_error_result *cb_on_result = &tdata->cb_on_error_result;
     struct item_error_result *cb_off_result = &tdata->cb_off_error_result;
-    struct item_error_result *cb_sdt_result = &tdata->cb_sdt_error_result;
-    struct item_error_result *cb_hybrid_result = &tdata->cb_hybrid_error_result;
-    struct item_error_result *cb_normal_diff_result = &tdata->cb_normal_diff_error_result;
     struct item_error_result *scap_rawdata_on_result = &tdata->scap_rawdata_on_error_result;
     struct item_error_result *scap_rawdata_off_result = &tdata->scap_rawdata_off_error_result;
-    struct item_error_result *scap_rawdata_sdt_result = &tdata->scap_rawdata_sdt_error_result;
-    struct item_error_result *scap_rawdata_hybrid_result = &tdata->scap_rawdata_hybrid_error_result;
-    struct item_error_result *scap_rawdata_normal_diff_result = &tdata->scap_rawdata_normal_diff_error_result;
     struct item_error_result *af_noise_result = NULL;
+    struct item_error_result *jf_noise_result = NULL;
     struct item_error_result *short_result = &tdata->short_error_result;
+    /*only rawshift_pic_result to use*/
+    // struct item_error_result *rawshift_freq_result =
+    // &tdata->rawshift_freq_error_result;
     struct item_error_result *rawshift_pic_result = &tdata->rawshift_pic_error_result;
     struct item_error_result *rawshift_freq_result = &tdata->rawshift_freq_error_result;
-    struct item_error_result *initial_rawdata_result = &tdata->initial_rawdata_error_result;
-
     struct mc_sc_testitem *test_item = &tdata->ic.mc_sc.u.item;
     struct mc_sc_threshold *thr = &fts_ftest->ic.mc_sc.thr;
     u32 cnt = 0;
@@ -3716,33 +3373,32 @@ static void save_data_ft5883(char *buf, int *data_length)
     /*line 2*/
     cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "TestItem Num, %d, ", tdata->csv_item_cnt);
     if (true == test_item->rawdata_test) {
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "Rawdata Test", CODE_M_RAWDATA_TEST, tx,
-                        rx, line_num, 2);
+        cnt +=
+            snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "Rawdata Test", CODE_M_RAWDATA_TEST, tx, rx, line_num, 2);
         line_num += tx;
     }
 
     if (true == test_item->rawdata_uniformity_test) {
         if (thr->basic.uniformity_check_tx) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ",
-                            "Rawdata Uniformity Test", CODE_M_RAWDATA_UNIFORMITY_TEST, tx, rx, line_num, 1);
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "Rawdata Uniformity Test",
+                            CODE_M_RAWDATA_UNIFORMITY_TEST, tx, rx, line_num, 1);
             line_num += tx;
         }
         if (thr->basic.uniformity_check_rx) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ",
-                            "Rawdata Uniformity Test", CODE_M_RAWDATA_UNIFORMITY_TEST, tx, rx, line_num, 2);
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "Rawdata Uniformity Test",
+                            CODE_M_RAWDATA_UNIFORMITY_TEST, tx, rx, line_num, 2);
             line_num += tx;
         }
     }
 
-    if (true == test_item->initial_rawdata_test) {
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "Initial Rawdata Test",
-                        CODE_M_INITIAL_RAWDATA_TEST, tx, rx, line_num, 1);
+    if (true == test_item->panel_differ_test) {
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "Panel Differ Test", CODE_M_PANELDIFFER_TEST, tx, rx,
+                        line_num, 1);
         line_num += tx;
     }
 
     if (true == test_item->noise_test) {
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "Noise Test", CODE_M_NOISE_TEST, tx, rx,
-                        line_num, 1);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "Noise Test", CODE_M_NOISE_TEST, tx, rx, line_num, 1);
         line_num += tx;
 
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "Null Noise", 41, 1, 1, line_num, 1);
@@ -3817,17 +3473,6 @@ static void save_data_ft5883(char *buf, int *data_length)
                             CODE_M_SCAP_RAWDATA_TEST, 2, sc_rx, line_num, 3);
             line_num += 2;
         }
-        if (tdata->csv_item_sraw & 0x08) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "SCAP Rawdata Test",
-                            CODE_M_SCAP_RAWDATA_TEST, 2, sc_rx, line_num, 4);
-            line_num += 2;
-        }
-
-        if (tdata->csv_item_sraw & 0x10) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "SCAP Rawdata Test",
-                            CODE_M_SCAP_RAWDATA_TEST, 2, sc_rx, line_num, 5);
-            line_num += 2;
-        }
     }
 
     if (true == test_item->scap_cb_test) {
@@ -3855,23 +3500,6 @@ static void save_data_ft5883(char *buf, int *data_length)
             line_num += 2;
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "SCAP CB Test", CODE_M_SCAP_CB_TEST, 2,
                             1, line_num, 6);
-            line_num += 2;
-        }
-        if (tdata->csv_item_scb & 0x08) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "SCAP CB Test", CODE_M_SCAP_CB_TEST, 2,
-                            sc_rx, line_num, 7);
-            line_num += 2;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "SCAP CB Test", CODE_M_SCAP_CB_TEST, 2,
-                            1, line_num, 8);
-            line_num += 2;
-        }
-
-        if (tdata->csv_item_scb & 0x10) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "SCAP CB Test", CODE_M_SCAP_CB_TEST, 2,
-                            sc_rx, line_num, 9);
-            line_num += 2;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%s, %d, %d, %d, %d, %d, ", "SCAP CB Test", CODE_M_SCAP_CB_TEST, 2,
-                            1, line_num, 10);
             line_num += 2;
         }
     }
@@ -3969,7 +3597,7 @@ static void save_data_ft5883(char *buf, int *data_length)
 
     cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n\n\n\n\n\n\n\n\n");
 
-    /*data*/
+    /* data */
     if (true == test_item->rawdata_test && tdata->item1_data) {
         for (i = 0; i < tdata->node.node_num; i++) {
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tdata->item1_data[i]);
@@ -4001,7 +3629,7 @@ static void save_data_ft5883(char *buf, int *data_length)
         }
     }
 
-    if (true == test_item->initial_rawdata_test && tdata->item5_data) {
+    if (true == test_item->panel_differ_test && tdata->item5_data) {
         for (i = 0; i < tdata->node.node_num; i++) {
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tdata->item5_data[i]);
             if (((i + 1) % tdata->node.rx_num) == 0)
@@ -4042,7 +3670,7 @@ static void save_data_ft5883(char *buf, int *data_length)
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
         }
 
         if (tdata->csv_item_sraw & 0x02) {
@@ -4053,7 +3681,7 @@ static void save_data_ft5883(char *buf, int *data_length)
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
         }
 
         if (tdata->csv_item_sraw & 0x04) {
@@ -4061,32 +3689,10 @@ static void save_data_ft5883(char *buf, int *data_length)
             for (i = 0; i < tdata->sc_node.rx_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        }
-
-        if (tdata->csv_item_sraw & 0x08) {
-            tmp_data = tdata->item4_data + tmp_cnt;
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        }
-
-        if (tdata->csv_item_sraw & 0x10) {
-            tmp_data = tdata->item4_data + tmp_cnt;
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
         }
     }
 
@@ -4100,13 +3706,13 @@ static void save_data_ft5883(char *buf, int *data_length)
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
 
             tmp_data = tdata->item3_data + tmp_cnt;
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[0]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[tdata->sc_node.rx_num]);
 
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
         }
 
         if (tdata->csv_item_scb & 0x02) {
@@ -4117,12 +3723,12 @@ static void save_data_ft5883(char *buf, int *data_length)
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
 
             tmp_data = tdata->item3_data + tmp_cnt;
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[0]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[tdata->sc_node.rx_num]);
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
         }
 
         if (tdata->csv_item_scb & 0x04) {
@@ -4130,50 +3736,16 @@ static void save_data_ft5883(char *buf, int *data_length)
             for (i = 0; i < tdata->sc_node.rx_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-
-            tmp_data = tdata->item3_data + tmp_cnt;
-
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[0]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[tdata->sc_node.rx_num]);
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        }
-
-        if (tdata->csv_item_scb & 0x08) {
-            tmp_data = tdata->item3_data + tmp_cnt;
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
 
             tmp_data = tdata->item3_data + tmp_cnt;
 
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[0]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[tdata->sc_node.rx_num]);
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        }
-
-        if (tdata->csv_item_scb & 0x10) {
-            tmp_data = tdata->item3_data + tmp_cnt;
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-
-            tmp_data = tdata->item3_data + tmp_cnt;
-
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[0]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,\n", tmp_data[tdata->sc_node.rx_num]);
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
         }
     }
 
@@ -4244,10 +3816,10 @@ static void save_data_ft5883(char *buf, int *data_length)
     else
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "Item name=\"uniformity test\" reslut=OK\n");
 
-    if (tdata->itemresult & (INITIAL_RAWDATA_TEST_RESULT))
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "Item name=\"initial rawdata test\" reslut=NG\n");
+    if (tdata->itemresult & (PANEL_DIFF_TEST_RESULT))
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "Item name=\"panel diff test\" reslut=NG\n");
     else
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "Item name=\"initial rawdata test\" reslut=OK\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "Item name=\"panel diff test\" reslut=OK\n");
 
     if (tdata->itemresult & (NOISE_TEST_RESULT))
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "Item name=\"noise test\" reslut=NG\n");
@@ -4284,8 +3856,13 @@ static void save_data_ft5883(char *buf, int *data_length)
     else
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "Item name=\"auxiliary freq noise test\" reslut=OK\n");
 
+    // 暂时没有添加JUMP_NOISE_TEST_RESULT,不保存
+    //  if (tdata->itemresult & (JUMP_NOISE_TEST_RESULT))
+    //      cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "Item name=\"jump
+    //  freq noise test\" reslut=NG\n"); else   cnt += snprintf(buf + cnt,
+    //  CSV_BUFFER_LEN - cnt, "Item name=\"jump freq noise test\" reslut=OK\n");
 
-    //item limit
+    // item limit
     if (true == test_item->rawdata_test && thr->rawdata_h_max) {
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxRawdataLimitStart\n");
         for (i = 0; i < tdata->node.node_num; i++) {
@@ -4340,226 +3917,98 @@ static void save_data_ft5883(char *buf, int *data_length)
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinRxLinearityLimitEnd\n");
     }
 
-    if (true == test_item->initial_rawdata_test && thr->initial_rawdata_max) {
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxInitialRawdataLimitStart\n");
-        for (i = 0; i < tdata->node.node_num; i++) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->initial_rawdata_max[i]);
-            if (((i + 1) % tdata->node.rx_num) == 0)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-        }
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxInitialRawdataLimitEnd\n");
-
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinInitialRawdataLimitStart\n");
-        for (i = 0; i < tdata->node.node_num; i++) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->initial_rawdata_min[i]);
-            if (((i + 1) % tdata->node.rx_num) == 0)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-        }
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinInitialRawdataLimitEnd\n");
-    }
-
     if (true == test_item->scap_cb_test && thr->scap_cb_on_max) {
-        if (tdata->csv_item_scb & 0x01) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBOnLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_on_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_on_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBOnLimitEnd\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBOnLimitStart\n");
+        for (i = 0; i < tdata->sc_node.rx_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_on_max[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_on_max[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBOnLimitEnd\n");
 
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBOnLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_on_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_on_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBOnLimitEnd\n");
-        }
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBOnLinitStart\n");
+        for (i = 0; i < tdata->sc_node.rx_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_on_min[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_on_min[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBOnLimitEnd\n");
 
-        if (tdata->csv_item_scb & 0x02) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBOffLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_off_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_off_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBOffLimitEnd\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBOffLimitStart\n");
+        for (i = 0; i < tdata->sc_node.rx_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_off_max[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_off_max[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBOffLimitEnd\n");
 
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBOffLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_off_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_off_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBOffLimitEnd\n");
-        }
-
-        if (tdata->csv_item_scb & 0x04) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBSdtLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_sdt_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_sdt_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBSdtLimitEnd\n");
-
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBSdtLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_sdt_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_sdt_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBSdtLimitEnd\n");
-        }
-
-        if (tdata->csv_item_scb & 0x08) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBHybridLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_hybrid_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_hybrid_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBHybridLimitEnd\n");
-
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBHybridLinitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_hybrid_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_hybrid_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBHybridLimitEnd\n");
-        }
-
-        if (tdata->csv_item_scb & 0x10) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBNormalDiffLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_normal_diff_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_normal_diff_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapCBNormalDiffLimitEnd\n");
-
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBNormalDiffLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_normal_diff_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_normal_diff_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBNormalDiffLimitEnd\n");
-        }
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBOffLinitStart\n");
+        for (i = 0; i < tdata->sc_node.rx_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_off_min[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_cb_off_min[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapCBOffLimitEnd\n");
     }
 
     if (true == test_item->scap_rawdata_test && thr->scap_rawdata_on_max) {
-        if (tdata->csv_item_sraw & 0x01) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataOnLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_on_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_on_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataOnLimitEnd\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataOnLimitStart\n");
+        for (i = 0; i < tdata->sc_node.rx_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_on_max[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_on_max[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataOnLimitEnd\n");
 
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataOnLinitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_on_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_on_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataOnLimitEnd\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataOnLinitStart\n");
+        for (i = 0; i < tdata->sc_node.rx_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_on_min[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_on_min[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataOnLimitEnd\n");
+
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataOffLimitStart\n");
+        for (i = 0; i < tdata->sc_node.rx_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_off_max[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_off_max[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataOffLimitEnd\n");
+
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataOffLinitStart\n");
+        for (i = 0; i < tdata->sc_node.rx_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_off_min[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_off_min[i]);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataOffLimitEnd\n");
+    }
+
+    if (true == test_item->panel_differ_test && thr->panel_differ_max) {
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxPanelDiffLimitStart\n");
+        for (i = 0; i < tdata->node.node_num; i++) {
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->panel_differ_max[i]);
+            if (((i + 1) % tdata->node.rx_num) == 0)
+                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
         }
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxPanelDiffLimitEnd\n");
 
-        if (tdata->csv_item_sraw & 0x02) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataOffLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_off_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_off_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataOffLimitEnd\n");
-
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataOffLinitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_off_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_off_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataOffLimitEnd\n");
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinPanelDiffLimitStart\n");
+        for (i = 0; i < tdata->node.node_num; i++) {
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->panel_differ_min[i]);
+            if (((i + 1) % tdata->node.rx_num) == 0)
+                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
         }
-
-        if (tdata->csv_item_sraw & 0x04) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataSdtLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_sdt_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_sdt_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataSdtLimitEnd\n");
-
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataSdtLinitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_sdt_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_sdt_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataSdtLimitEnd\n");
-        }
-
-        if (tdata->csv_item_sraw & 0x08) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataHybridLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_hybrid_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_hybrid_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataHybridLimitEnd\n");
-
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataHybridLinitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_hybrid_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_hybrid_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataHybridLimitEnd\n");
-        }
-
-        if (tdata->csv_item_sraw & 0x10) {
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataNormalDiffLimitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_normal_diff_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_normal_diff_max[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MaxScapRawdataNormalDiffLimitEnd\n");
-
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataNormalDiffLinitStart\n");
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_normal_diff_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", thr->scap_rawdata_normal_diff_min[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinScapRawdataNormalDiffLimitEnd\n");
-        }
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinPanelDiffLimitEnd\n");
     }
 
     if (true == test_item->noise_test && thr->noise_max) {
@@ -4580,7 +4029,7 @@ static void save_data_ft5883(char *buf, int *data_length)
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "MinNoiseLimitEnd\n");
     }
 
-    //data record
+    // data record
     cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ItemDataRecord\n");
     if (true == test_item->rawdata_test && tdata->item1_data) {
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "RawDataRecord max=%d min=%d\n", tdata->result_rawdata_max,
@@ -4616,8 +4065,9 @@ static void save_data_ft5883(char *buf, int *data_length)
             if (tx_linearity_result->error_data_cnt) {
                 for (i = 0; i < tx_linearity_result->error_data_cnt; i++) {
                     cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  node(%4d  %4d)=%5d  range=(%5d  %5d)\n",
-                                    tx_linearity_result->error_data[i].col, tx_linearity_result->error_data[i].row, tx_linearity_result->error_data[i].cur,
-                                    tx_linearity_result->error_data[i].min, tx_linearity_result->error_data[i].max);
+                                    tx_linearity_result->error_data[i].col, tx_linearity_result->error_data[i].row,
+                                    tx_linearity_result->error_data[i].cur, tx_linearity_result->error_data[i].min,
+                                    tx_linearity_result->error_data[i].max);
                 }
             }
 
@@ -4637,8 +4087,9 @@ static void save_data_ft5883(char *buf, int *data_length)
             if (rx_linearity_result->error_data_cnt) {
                 for (i = 0; i < rx_linearity_result->error_data_cnt; i++) {
                     cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  node(%4d  %4d)=%5d  range=(%5d  %5d)\n",
-                                    rx_linearity_result->error_data[i].col, rx_linearity_result->error_data[i].row, rx_linearity_result->error_data[i].cur,
-                                    rx_linearity_result->error_data[i].min, rx_linearity_result->error_data[i].max);
+                                    rx_linearity_result->error_data[i].col, rx_linearity_result->error_data[i].row,
+                                    rx_linearity_result->error_data[i].cur, rx_linearity_result->error_data[i].min,
+                                    rx_linearity_result->error_data[i].max);
                 }
             }
 
@@ -4648,31 +4099,29 @@ static void save_data_ft5883(char *buf, int *data_length)
         if (tdata->result_uniformity_min_max_hole < thr->basic.uniformity_min_max_hole)
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  min_max out of range  thr=%4d  current_value=%4d\n",
                             thr->basic.uniformity_min_max_hole, tdata->result_uniformity_min_max_hole);
-
     }
 
-    if (true == test_item->initial_rawdata_test && tdata->item5_data) {
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "InitialRawdataRecord max=%d min=%d\n",
-                        tdata->result_initial_rawdata_max, tdata->result_initial_rawdata_min);
+    if (true == test_item->panel_differ_test && tdata->item5_data) {
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "PanelDiffRecord max=%d min=%d\n", tdata->result_panel_diff_max,
+                        tdata->result_panel_diff_min);
         for (i = 0; i < tdata->node.node_num; i++) {
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tdata->item5_data[i]);
             if (((i + 1) % tdata->node.rx_num) == 0)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
         }
 
-        if (initial_rawdata_result->error_data_cnt) {
-            for (i = 0; i < initial_rawdata_result->error_data_cnt; i++) {
+        if (panel_diff_result->error_data_cnt) {
+            for (i = 0; i < panel_diff_result->error_data_cnt; i++) {
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  node(%4d  %4d)=%5d  range=(%5d  %5d)\n",
-                                initial_rawdata_result->error_data[i].col, initial_rawdata_result->error_data[i].row,
-                                initial_rawdata_result->error_data[i].cur, initial_rawdata_result->error_data[i].min,
-                                initial_rawdata_result->error_data[i].max);
+                                panel_diff_result->error_data[i].col, panel_diff_result->error_data[i].row,
+                                panel_diff_result->error_data[i].cur, panel_diff_result->error_data[i].min,
+                                panel_diff_result->error_data[i].max);
             }
         }
     }
 
     if (true == test_item->noise_test && tdata->item6_data) {
-        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "NoiseRecord max=%d min=%d\n", tdata->result_noise_max,
-                        tdata->result_noise_min);
+        cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "NoiseRecord max=%d min=%d\n", tdata->result_noise_max, tdata->result_noise_min);
         for (i = 0; i < tdata->node.node_num; i++) {
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tdata->item6_data[i]);
             if (((i + 1) % tdata->node.rx_num) == 0)
@@ -4747,12 +4196,12 @@ static void save_data_ft5883(char *buf, int *data_length)
             af_noise_result = &tdata->af_noise_error_result[j];
             if (af_noise_result->error_data_cnt) {
                 for (i = 0; i < af_noise_result->error_data_cnt; i++) {
-                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  node(%4d  %4d)=%5d  range=(%5d  %5d)\n",
-                                    af_noise_result->error_data[i].col, af_noise_result->error_data[i].row, af_noise_result->error_data[i].cur,
-                                    af_noise_result->error_data[i].min, af_noise_result->error_data[i].max);
+                    cnt +=
+                        snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  node(%4d  %4d)=%5d  range=(%5d  %5d)\n",
+                                 af_noise_result->error_data[i].col, af_noise_result->error_data[i].row, af_noise_result->error_data[i].cur,
+                                 af_noise_result->error_data[i].min, af_noise_result->error_data[i].max);
                 }
             }
-
         }
     }
 
@@ -4769,7 +4218,7 @@ static void save_data_ft5883(char *buf, int *data_length)
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
         }
         if (scap_rawdata_on_result->error_data_cnt) {
             for (i = 0; i < scap_rawdata_on_result->error_data_cnt; i++) {
@@ -4789,7 +4238,7 @@ static void save_data_ft5883(char *buf, int *data_length)
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
         }
 
         if (scap_rawdata_off_result->error_data_cnt) {
@@ -4802,65 +4251,13 @@ static void save_data_ft5883(char *buf, int *data_length)
 
         if (tdata->csv_item_sraw & 0x04) {
             tmp_data = tdata->item4_data + tmp_cnt;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapRawdataSdt max=%d min=%d\n", tdata->result_scap_rawdata_sdt_max,
-                            tdata->result_scap_rawdata_sdt_min);
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        }
-
-        if (scap_rawdata_sdt_result->error_data_cnt) {
-            for (i = 0; i < scap_rawdata_sdt_result->error_data_cnt; i++) {
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  CH%d=%5d  range=(%5d  %5d)\n",
-                                scap_rawdata_sdt_result->error_data[i].col, scap_rawdata_sdt_result->error_data[i].cur,
-                                scap_rawdata_sdt_result->error_data[i].min, scap_rawdata_sdt_result->error_data[i].max);
-            }
-        }
-
-        if (tdata->csv_item_sraw & 0x08) {
-            tmp_data = tdata->item4_data + tmp_cnt;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapRawdataHybrid max=%d min=%d\n",
-                            tdata->result_scap_rawdata_hybrid_max, tdata->result_scap_rawdata_hybrid_min);
             for (i = 0; i < tdata->sc_node.rx_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        }
-
-        if (scap_rawdata_hybrid_result->error_data_cnt) {
-            for (i = 0; i < scap_rawdata_hybrid_result->error_data_cnt; i++) {
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  CH%d=%5d  range=(%5d  %5d)\n",
-                                scap_rawdata_hybrid_result->error_data[i].col, scap_rawdata_hybrid_result->error_data[i].cur,
-                                scap_rawdata_hybrid_result->error_data[i].min, scap_rawdata_hybrid_result->error_data[i].max);
-            }
-        }
-
-        if (tdata->csv_item_sraw & 0x10) {
-            tmp_data = tdata->item4_data + tmp_cnt;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapRawdataNormalDiff max=%d min=%d\n",
-                            tdata->result_scap_rawdata_normal_diff_max, tdata->result_scap_rawdata_normal_diff_min);
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-        }
-
-        if (scap_rawdata_normal_diff_result->error_data_cnt) {
-            for (i = 0; i < scap_rawdata_normal_diff_result->error_data_cnt; i++) {
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  CH%d=%5d  range=(%5d  %5d)\n",
-                                scap_rawdata_normal_diff_result->error_data[i].col, scap_rawdata_normal_diff_result->error_data[i].cur,
-                                scap_rawdata_normal_diff_result->error_data[i].min, scap_rawdata_normal_diff_result->error_data[i].max);
-            }
+            tmp_cnt += tdata->sc_node.node_num;
         }
     }
 
@@ -4869,18 +4266,17 @@ static void save_data_ft5883(char *buf, int *data_length)
         tmp_cnt = 0;
         if (tdata->csv_item_scb & 0x01) {
             tmp_data = tdata->item3_data + tmp_cnt;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapCBOn max=%d min=%d\n", tdata->result_cb_on_max,
-                            tdata->result_cb_on_min);
+            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapCBOn max=%d min=%d\n", tdata->result_cb_on_max, tdata->result_cb_on_min);
             for (i = 0; i < tdata->sc_node.rx_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
 
             tmp_data = tdata->item3_data + tmp_cnt;
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
 
             if (cb_on_result->error_data_cnt) {
                 for (i = 0; i < cb_on_result->error_data_cnt; i++) {
@@ -4893,18 +4289,18 @@ static void save_data_ft5883(char *buf, int *data_length)
 
         if (tdata->csv_item_scb & 0x02) {
             tmp_data = tdata->item3_data + tmp_cnt;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapCBOff max=%d min=%d\n", tdata->result_cb_off_max,
-                            tdata->result_cb_off_min);
+            cnt +=
+                snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapCBOff max=%d min=%d\n", tdata->result_cb_off_max, tdata->result_cb_off_min);
             for (i = 0; i < tdata->sc_node.rx_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
 
             tmp_data = tdata->item3_data + tmp_cnt;
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
 
             if (cb_off_result->error_data_cnt) {
                 for (i = 0; i < cb_off_result->error_data_cnt; i++) {
@@ -4917,72 +4313,177 @@ static void save_data_ft5883(char *buf, int *data_length)
 
         if (tdata->csv_item_scb & 0x04) {
             tmp_data = tdata->item3_data + tmp_cnt;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapCBSdt max=%d min=%d\n", tdata->result_cb_sdt_max,
-                            tdata->result_cb_sdt_min);
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < 2 * tdata->sc_node.rx_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-
-            tmp_data = tdata->item3_data + tmp_cnt;
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-
-            if (cb_sdt_result->error_data_cnt) {
-                for (i = 0; i < cb_sdt_result->error_data_cnt; i++) {
-                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  CH%d=%5d  range=(%5d  %5d)\n",
-                                    cb_sdt_result->error_data[i].col, cb_sdt_result->error_data[i].cur, cb_sdt_result->error_data[i].min,
-                                    cb_sdt_result->error_data[i].max);
-                }
-            }
-        }
-
-        if (tdata->csv_item_scb & 0x08) {
-            tmp_data = tdata->item3_data + tmp_cnt;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapCBHybrid max=%d min=%d\n", tdata->result_cb_hybrid_max,
-                            tdata->result_cb_hybrid_min);
             for (i = 0; i < tdata->sc_node.rx_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
             for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
             cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+            tmp_cnt += tdata->sc_node.node_num;
 
             tmp_data = tdata->item3_data + tmp_cnt;
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-
-            if (cb_hybrid_result->error_data_cnt) {
-                for (i = 0; i < cb_hybrid_result->error_data_cnt; i++) {
-                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  CH%d=%5d  range=(%5d  %5d)\n",
-                                    cb_hybrid_result->error_data[i].col, cb_hybrid_result->error_data[i].cur, cb_hybrid_result->error_data[i].min,
-                                    cb_hybrid_result->error_data[i].max);
-                }
-            }
+            tmp_cnt += tdata->sc_node.node_num;
         }
+    }
 
-        if (tdata->csv_item_scb & 0x10) {
-            tmp_data = tdata->item3_data + tmp_cnt;
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "ScapCBNormalDiff max=%d min=%d\n", tdata->result_cb_normal_diff_max,
-                            tdata->result_cb_normal_diff_min);
-            for (i = 0; i < tdata->sc_node.rx_num; i++)
+    if (true == test_item->jump_freq_noise_test && tdata->item10_data) {
+
+        for (j = 0; j < 15; j++) {
+            switch (j) {
+            case 0:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[0->1]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 1:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[0->2]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 2:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[0->3]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 3:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[0->4]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 4:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[0->5]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 5:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[1->2]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 6:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[1->3]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 7:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[1->4]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 8:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[1->5]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 9:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[2->3]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 10:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[2->4]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 11:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[2->5]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 12:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[3->4]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 13:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[3->5]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            case 14:
+                if (tdata->csv_item_jf_noise & (1 << j)) {
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "JumpFreqNoise[4->5]Record max=%d min=%d\n",
+                                    tdata->result_jf_noise_max[j], tdata->result_jf_noise_min[j]);
+                } else {
+                    continue;
+                }
+                break;
+
+            default:
+                continue;
+                break;
+            }
+
+            tmp_data = tdata->item10_data + tdata->node.node_num * j;
+            for (i = 0; i < tdata->node.node_num; i++) {
                 cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            for (i = tdata->sc_node.rx_num; i < tdata->sc_node.node_num; i++)
-                cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "%d,", tmp_data[i]);
-            cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
+                if (((i + 1) % tdata->node.rx_num) == 0)
+                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+            }
 
-            tmp_data = tdata->item3_data + tmp_cnt;
-            tmp_cnt += tdata->sc_node.node_num + tdata->sc_node.rx_num;
-
-            if (cb_normal_diff_result->error_data_cnt) {
-                for (i = 0; i < cb_normal_diff_result->error_data_cnt; i++) {
-                    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  CH%d=%5d  range=(%5d  %5d)\n",
-                                    cb_normal_diff_result->error_data[i].col, cb_normal_diff_result->error_data[i].cur,
-                                    cb_normal_diff_result->error_data[i].min, cb_normal_diff_result->error_data[i].max);
+            jf_noise_result = &tdata->jf_noise_error_result[j];
+            if (jf_noise_result->error_data_cnt) {
+                for (i = 0; i < jf_noise_result->error_data_cnt; i++) {
+                    cnt +=
+                        snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "test fail  node(%4d  %4d)=%5d  range=(%5d  %5d)\n",
+                                 jf_noise_result->error_data[i].col, jf_noise_result->error_data[i].row, jf_noise_result->error_data[i].cur,
+                                 jf_noise_result->error_data[i].min, jf_noise_result->error_data[i].max);
                 }
             }
         }
@@ -5128,7 +4629,7 @@ static void save_data_ft5883(char *buf, int *data_length)
     else
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "-1P");
 
-    if (tdata->itemresult & (INITIAL_RAWDATA_TEST_RESULT))
+    if (tdata->itemresult & (PANEL_DIFF_TEST_RESULT))
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "-2F");
     else
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "-2P");
@@ -5168,12 +4669,17 @@ static void save_data_ft5883(char *buf, int *data_length)
     else
         cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "-9P");
 
-    cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "\n");
+    // 暂时没有添加JUMP_NOISE_TEST_RESULT,不保存
+    //  if (tdata->itemresult & (JUMP_NOISE_TEST_RESULT))
+    //      cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "-10F");
+    //  else
+    //      cnt += snprintf(buf + cnt, CSV_BUFFER_LEN - cnt, "-10P");
+
     *data_length = cnt;
     free_item_data(tdata);
 }
 
-static int ft5883_get_rawdata(bool is_raw, int *data_buffer, int byte_num)
+static int ft5672_get_rawdata(bool is_raw, int *data_buffer, int byte_num)
 {
     int ret = 0;
     int i = 0;
@@ -5221,9 +4727,8 @@ restore_reg:
         ret = fts_test_write_reg(FACTORY_REG_DATA_SELECT, data_sel);
         if (ret < 0)
             FTS_TEST_SAVE_ERR("restore 0x06 fail,ret=%d\n", ret);
-
         if (ret < 0) {
-            fts_reset_proc_for_test( 200);
+            fts_reset_proc(200);
             continue;
         } else
             break;
@@ -5234,17 +4739,17 @@ restore_reg:
     return ret;
 }
 
-static int ft5883_data_dump(int *rawdata, int *differ_data)
+static int ft5672_data_dump(int *rawdata, int *differ_data)
 {
     int ret = 0;
     struct fts_test *tdata = fts_ftest;
     FTS_TEST_FUNC_ENTER();
-    ret = ft5883_get_rawdata(true, rawdata, tdata->node.node_num * 2);
+    ret = ft5672_get_rawdata(true, rawdata, tdata->node.node_num * 2);
     if (ret) {
         FTS_TEST_ERROR("get rawdata error!");
         goto out;
     }
-    ret = ft5883_get_rawdata(false, differ_data, tdata->node.node_num * 2);
+    ret = ft5672_get_rawdata(false, differ_data, tdata->node.node_num * 2);
     if (ret) {
         FTS_TEST_ERROR("get differ_data error!");
         goto out;
@@ -5254,20 +4759,22 @@ out:
     return ret;
 }
 
-struct test_funcs test_func_ft5883 = {
-    .ctype = {0x98},
+struct test_funcs test_func_ft5672 = {
+    .ctype = {0x90, 0x92},
     .hwtype = IC_HW_MC_SC,
     .key_num_total = 0,
     .mc_sc_short_v2 = true,
     .cb_high_support = true,
     .param_update_support = true,
-    .param_init = param_init_ft5883,
-    .start_test = start_test_ft5883,
+    .param_init = param_init_ft5672,
+    .start_test = start_test_ft5672,
+    .open_test = fts_open_test,
     .short_test = fts_short_test,
     .spi_test = fts_spi_test,
-    .data_dump = ft5883_data_dump,
-    .save_data_private = save_data_ft5883,
+    .data_dump = ft5672_data_dump,
+    .save_data_private = save_data_ft5672,
     .rawshift_fre_test = fts_rawshift_fre_test,
     .rawshift_pic_black_test = fts_rawshift_pic_black_test,
     .rawshift_pic_white_test = fts_rawshift_pic_white_test,
+    .free_item = free_item_data,
 };

@@ -68,22 +68,112 @@
 #include <linux/time.h>
 #include <linux/time64.h>
 #include "focaltech_common.h"
-#include "../../xiaomi/xiaomi_touch_type_common.h"
-#include "../../xiaomi/xiaomi_touch.h"
+#include "../xiaomi/xiaomi_touch_type_common.h"
+#include "../xiaomi/xiaomi_touch.h"
+
+/* Map MiCode W-series DATA_MODE_* aliases to xiaomi_touch_type_common.h */
+#define DATA_MODE_0                         Touch_Game_Mode
+#define DATA_MODE_1                         Touch_Active_MODE
+#define DATA_MODE_2                         Touch_UP_THRESHOLD
+#define DATA_MODE_3                         Touch_Tolerance
+#define DATA_MODE_4                         Touch_Aim_Sensitivity
+#define DATA_MODE_5                         Touch_Tap_Stability
+#define DATA_MODE_6                         Touch_Expert_Mode
+#define DATA_MODE_7                         Touch_Edge_Filter
+#define DATA_MODE_8                         Touch_Panel_Orientation
+#define DATA_MODE_9                         Touch_Report_Rate
+#define DATA_MODE_10                        Touch_Fod_Enable
+#define DATA_MODE_17                        Touch_Nonui_Mode
+#define DATA_MODE_41                        TOUCH_FINGERPRINT_AUTHSTATE
+#define DATA_MODE_45                        Touch_Mode_NUM
+#define DATA_MODE_200                       TOUCH_MOTION_BASE
+#define DATA_MODE_201                       Touch_Empty_Int
+#define DATA_MODE_202                       Touch_Super_Report
+#define DATA_MODE_1000                      THP_CMD_BASE
+#define DATA_MODE_1001                      (THP_CMD_BASE + 1)
+#define DATA_MODE_1004                      (THP_CMD_BASE + 4)
+#define DATA_MODE_1011                      (THP_CMD_BASE + 11)
+#define DATA_MODE_1068                      THP_NORMALIZE_STUDY_SCAN
+#define DATA_MODE_1071                      THP_IDLE_BASALINE_UPDATE
+#define DATA_MODE_1074                      Touch_Test_Test_Mode
+#define DATA_MODE_1076                      Touch_THP_Dump
+#define DATA_MODE_1084                      THP_IDLE_THD
+#define DATA_MODE_1091                      THP_BASE_STATUS
+#define DATA_MODE_1092                      THP_GLOVE_STATUS
+#define DATA_MODE_1098                      THP_IC_FREQ_HOPPING
+#define DATA_MODE_1099                      THP_IC_CALIBRATION
+#define DATA_MODE_1101                      THP_IC_DOUBLE_SCAN
+#define DATA_MODE_1103                      THP_IC_GESTRUE_FEEDBACK
+#define DATA_MODE_1111                      THP_HAL_IDLE_RATE
+#define DATA_MODE_1112                      THP_FOD_SET_IC_INTERRUPT
+#define DATA_MODE_10001                     Touch_GAMETURBOTOOL_FOLLOWUP
+
+/* Map MiCode myron-w-oss IC_MODE_1..50 aliases to THP_IC_CMD_BASE + N */
+#define IC_MODE_1                           (THP_IC_CMD_BASE + 1)
+#define IC_MODE_2                           (THP_IC_CMD_BASE + 2)
+#define IC_MODE_3                           (THP_IC_CMD_BASE + 3)
+#define IC_MODE_4                           (THP_IC_CMD_BASE + 4)
+#define IC_MODE_5                           (THP_IC_CMD_BASE + 5)
+#define IC_MODE_6                           (THP_IC_CMD_BASE + 6)
+#define IC_MODE_7                           (THP_IC_CMD_BASE + 7)
+#define IC_MODE_8                           (THP_IC_CMD_BASE + 8)
+#define IC_MODE_9                           (THP_IC_CMD_BASE + 9)
+#define IC_MODE_10                          (THP_IC_CMD_BASE + 10)
+#define IC_MODE_11                          (THP_IC_CMD_BASE + 11)
+#define IC_MODE_12                          (THP_IC_CMD_BASE + 12)
+#define IC_MODE_13                          (THP_IC_CMD_BASE + 13)
+#define IC_MODE_14                          (THP_IC_CMD_BASE + 14)
+#define IC_MODE_15                          (THP_IC_CMD_BASE + 15)
+#define IC_MODE_16                          (THP_IC_CMD_BASE + 16)
+#define IC_MODE_17                          (THP_IC_CMD_BASE + 17)
+#define IC_MODE_18                          (THP_IC_CMD_BASE + 18)
+#define IC_MODE_19                          (THP_IC_CMD_BASE + 19)
+#define IC_MODE_20                          (THP_IC_CMD_BASE + 20)
+#define IC_MODE_21                          (THP_IC_CMD_BASE + 21)
+#define IC_MODE_22                          (THP_IC_CMD_BASE + 22)
+#define IC_MODE_23                          (THP_IC_CMD_BASE + 23)
+#define IC_MODE_24                          (THP_IC_CMD_BASE + 24)
+#define IC_MODE_25                          (THP_IC_CMD_BASE + 25)
+#define IC_MODE_26                          (THP_IC_CMD_BASE + 26)
+#define IC_MODE_27                          (THP_IC_CMD_BASE + 27)
+#define IC_MODE_28                          (THP_IC_CMD_BASE + 28)
+#define IC_MODE_29                          (THP_IC_CMD_BASE + 29)
+#define IC_MODE_30                          (THP_IC_CMD_BASE + 30)
+#define IC_MODE_31                          (THP_IC_CMD_BASE + 31)
+#define IC_MODE_32                          (THP_IC_CMD_BASE + 32)
+#define IC_MODE_33                          (THP_IC_CMD_BASE + 33)
+#define IC_MODE_34                          (THP_IC_CMD_BASE + 34)
+#define IC_MODE_35                          (THP_IC_CMD_BASE + 35)
+#define IC_MODE_36                          (THP_IC_CMD_BASE + 36)
+#define IC_MODE_37                          (THP_IC_CMD_BASE + 37)
+#define IC_MODE_38                          (THP_IC_CMD_BASE + 38)
+#define IC_MODE_39                          (THP_IC_CMD_BASE + 39)
+#define IC_MODE_40                          (THP_IC_CMD_BASE + 40)
+#define IC_MODE_41                          (THP_IC_CMD_BASE + 41)
+#define IC_MODE_42                          (THP_IC_CMD_BASE + 42)
+#define IC_MODE_43                          (THP_IC_CMD_BASE + 43)
+#define IC_MODE_44                          (THP_IC_CMD_BASE + 44)
+#define IC_MODE_45                          (THP_IC_CMD_BASE + 45)
+#define IC_MODE_46                          (THP_IC_CMD_BASE + 46)
+#define IC_MODE_47                          (THP_IC_CMD_BASE + 47)
+#define IC_MODE_48                          (THP_IC_CMD_BASE + 48)
+#define IC_MODE_49                          (THP_IC_CMD_BASE + 49)
+#define IC_MODE_50                          (THP_IC_CMD_BASE + 50)
 #include "./focaltech_test/focaltech_test.h"
+
+#ifdef CONFIG_TRUSTED_TOUCH
+#include "../qts/qts_core.h"
+#endif
 
 /*****************************************************************************
  * Private constant and macro definitions using #define
  *****************************************************************************/
 
-#define FTS_DRIVER_NAME                     "fts_ts"
-
-#define TOUCH_DUMP_TIC_SUPPORT              1 /* 稳定版及封包需要关闭此宏 */
-#define FOCAL_SUPPORT_FOD_DEBUG             1 /* 稳定版及封包需要关闭此宏 */
-#define FOCAL_GESTURE_DEBUG_SUPPORT         1 /* 灭屏手势debug功能,稳定版需关闭 */
+#define TOUCH_DUMP_TIC_SUPPORT              0 /* 稳定版及封包需要关闭此宏 */
+#define FOCAL_SUPPORT_FOD_DEBUG             0 /* 稳定版及封包需要关闭此宏 */
 
 #define TX_NUM                              18
-#define RX_NUM                              39
+#define RX_NUM                              40
 
 #define ROW_NUM_MAX                         20
 #define COL_NUM_MAX                         41
@@ -141,16 +231,13 @@
 #define EVENT_DOWN(flag)                    ((flag == FTS_TOUCH_DOWN) || (flag == FTS_TOUCH_CONTACT))
 #define EVENT_UP(flag)                      (flag == FTS_TOUCH_UP)
 
-#define FTS_MAX_COMPATIBLE_TYPE             8
+#define FTS_MAX_COMPATIBLE_TYPE             4
 #define FTS_MAX_COMMMAND_LENGTH             16
 
 #define FTS_MAX_TOUCH_BUF                   4096
-#define FTS_MAX_BUS_BUF                     4096
-#define FTS_RETVAL_IGNORE_TOUCHES           1
 #define FTS_XIAOMI_TOUCHFEATURE
 #define FTS_TOUCHSCREEN_FOD
-#define FTS_FOD_BUF_LEN                     9
-#define FTS_LOCKDOWN_INFO_SIZE              16
+#define FTS_LOCKDOWN_INFO_SIZE              8
 #define EXPERT_ARRAY_SIZE                   3
 #define PANEL_ORIENTATION_DEGREE_0          0 /* normal portrait orientation */
 #define PANEL_ORIENTATION_DEGREE_90         1 /* anticlockwise 90 degrees */
@@ -161,19 +248,9 @@
 #define FTS_GES_READ_FOD_LEN                200
 #endif
 
-#ifdef FOCAL_GESTURE_DEBUG_SUPPORT
-#define FTS_GES_DEBUG_MODE01_LEN            220  /* MODE0/MODE1读取长度 */
-#define FTS_GES_DEBUG_MODE2_LEN             50   /* MODE2读取长度 */
-#define FTS_GES_DEBUG_MODE3_LEN             2056 /* MODE3读取长度 */
-#define FTS_GES_DEBUG_DEFAULT_INTERVAL_MS   50   /* MODE2默认定时间隔 */
-#define FTS_GES_DEBUG_VOLKEY_TIMEOUT_MS     500  /* MODE3音量键相邻按键最大间隔 */
-#define FTS_GES_DEBUG_VOLKEY_SEQ_LEN        4    /* 音量键序列长度 */
-#define FTS_GES_DEBUG_SWITCH_DELAY_MS       50   /* MODE3切换模式延时 */
-#endif
-
 #define FTS_MAX_STR_LABLE_LEN               40
 
-#define FOCAL_DRIVER_VERSION                "FT3685G:2026.05.18-001"
+#define FOCAL_DRIVER_VERSION                "FT3683:2025.07.17-001"
 #define MAX_DATA_LEN                        256
 
 /*
@@ -191,12 +268,11 @@
 /* for global */
 
 #define VALUE_TYPE_SIZE 6
-#define FTS_MAX_INI_VER_INFO                128
 
 extern struct fts_test *fts_ftest;
 extern hardware_operation_t hardware_operation;
 extern hardware_param_t hardware_param;
-extern int touch_mode[Touch_Mode_NUM][VALUE_TYPE_SIZE];
+extern int touch_mode[DATA_MODE_45][VALUE_TYPE_SIZE];
 /*****************************************************************************
  *  Alternative mode (When something goes wrong, the modules may be able to solve the problem.)
  *****************************************************************************/
@@ -204,7 +280,7 @@ extern int touch_mode[Touch_Mode_NUM][VALUE_TYPE_SIZE];
  * For commnication error in PM(deep sleep) state
  */
 #define FTS_PATCH_COMERR_PM                 1
-#define FTS_TIMEOUT_COMERR_PM               850
+#define FTS_TIMEOUT_COMERR_PM               700
 /*****************************************************************************
  * Private enumerations, structures and unions using typedef
  *****************************************************************************/
@@ -385,7 +461,6 @@ struct pen_event {
 struct fts_ts_data {
     struct i2c_client *client;
     struct spi_device *spi;
-    u32 spi_speed;
     struct device *dev;
     struct input_dev *input_dev;
     struct class *fts_tp_class;
@@ -397,7 +472,6 @@ struct fts_ts_data {
     struct work_struct fwupg_work;
     struct delayed_work esdcheck_work;
     struct delayed_work prc_work;
-    struct delayed_work fwdbg_work;
     /* power supply options */
     int charger_status;
     /* power supply options end */
@@ -418,10 +492,8 @@ struct fts_ts_data {
     bool pm_suspend;
 #endif
     bool suspended;
-    bool need_work_in_suspend;
     bool fw_loading;
     bool irq_disabled;
-    bool irq_wake;
     bool power_disabled;
     bool glove_mode;
     bool cover_mode;
@@ -430,16 +502,9 @@ struct fts_ts_data {
     bool prc_support;
     bool prc_mode;
     bool esd_support;
-    bool fod_mode;
-    u8 rst_pin_mode;/*0:default, 1: rst pin ok, 2:rst pin open */
 
-
-    bool fwdbg_support;
     bool gesture_support; /* gesture enable or disable, default: disable */
     u8 gesture_bmode; /*gesture buffer mode*/
-
-    int fod_fp_down;
-    int fwdbg_value;
 
     u8 old_point_id;
     u8 pen_etype;
@@ -461,7 +526,6 @@ struct fts_ts_data {
     u8 *bus_tx_buf;
     u8 *bus_rx_buf;
     int bus_type;
-    int bus_ver;
     struct regulator *iovdd;
     struct regulator *avdd;
     u8 lockdown_info[FTS_LOCKDOWN_INFO_SIZE];
@@ -511,35 +575,17 @@ struct fts_ts_data {
     struct delayed_work thp_signal_work;
 #ifdef TOUCH_DUMP_TIC_SUPPORT
     int dump_type;
-    bool force_tic_dump;
 #endif /* TOUCH_DUMP_TIC_SUPPORT */
+#endif
+#ifdef CONFIG_TRUSTED_TOUCH
+    struct completion tui_finish;
+    bool tui_process;
 #endif
 
 #ifdef CONFIG_FACTORY_BUILD
     bool test_state;
-    bool fac_dt2w_testing;
 #endif
-    char ini_ver[FTS_MAX_INI_VER_INFO];
-    u8 debug_mode;
-#ifdef FOCAL_GESTURE_DEBUG_SUPPORT
-    struct delayed_work gesture_debug_work;
-    u32 gesture_debug_interval_ms;
-    bool gesture_debug_thread_running;
-    struct mutex debug_mutex;
-    struct input_handler volkey_handler;
-    bool volkey_handler_registered;
-    int volkey_seq_idx;
-    unsigned long volkey_last_jiffies;
-    struct work_struct volkey_work;
-    u8 volkey_target_mode;
-#endif
-};
 
-enum _FTS_GESTURE_DEBUG_MODE {
-    DEBUG_MODE0 = 0x01,
-    DEBUG_MODE1 = 0x02,
-    DEBUG_MODE2 = 0x04,
-    DEBUG_MODE3 = 0x08,
 };
 
 enum GESTURE_MODE_TYPE {
@@ -636,12 +682,6 @@ enum _FTS_BUS_TYPE {
     BUS_TYPE_SPI_V2,
 };
 
-enum _FTS_BUS_VER {
-    BUS_VER_DEFAULT = 1,
-    BUS_VER_V2,
-    BUS_VER_V3,
-};
-
 enum _FTS_TOUCH_ETYPE {
     TOUCH_DEFAULT = 0x00,
     TOUCH_PROTOCOL_v2 = 0x02,
@@ -663,18 +703,6 @@ enum _FTS_GESTURE_BMODE {
     GESTURE_BM_TOUCH,
 };
 
-enum _FTS_FW_MODE {
-    FW_MODE_NORMAL = 0xAA,
-    FW_MODE_FACTORY = 0x55,
-    FW_MODE_GESTURE = 0x66,
-};
-
-enum _FTS_RST_PIN_ETYPE {
-    RST_PIN_DEFAULT = 0x00,
-    RST_PIN_OK,
-    RST_PIN_OPEN
-};
-
 MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 
 /*****************************************************************************
@@ -688,14 +716,11 @@ int fts_read_reg(u8 addr, u8 *value);
 int fts_write(u8 *writebuf, u32 writelen);
 int fts_write_reg(u8 addr, u8 value);
 void fts_hid2std(void);
-int fts_write_command(u8 cmd);
-int fts_bus_configure(struct fts_ts_data *ts_data, u8 *buf, u32 size);
-int fts_bus_transfer_direct(u8 *writebuf, u32 writelen, u8 *readbuf, u32 readlen);
-int fts_reset_proc_for_test(int hdelayms);
+int fts_write_cmd(u8 reg);
+void fts_reset_for_upgrade(void);
+int fts_bus_init(struct fts_ts_data *ts_data);
+int fts_bus_exit(struct fts_ts_data *ts_data);
 int fts_spi_transfer_direct(u8 *writebuf, u32 writelen, u8 *readbuf, u32 readlen);
-void fts_thp_signal_work(struct work_struct *work);
-int fts_ts_probe_entry(struct fts_ts_data *ts_data);
-int fts_ts_remove_entry(struct fts_ts_data *ts_data);
 int fts_enable_touch_raw(int en);
 int fts_get_x_resolution(void);
 int fts_get_y_resolution(void);
@@ -729,17 +754,11 @@ int fts_gesture_resume(struct fts_ts_data *ts_data);
 int fts_gesture_reg_write(u8 mask, bool enable);
 #ifdef FTS_TOUCHSCREEN_FOD
 int fts_fod_reg_write(u8 mask, bool enable);
-int fts_read_and_report_foddata(struct fts_ts_data *data);
-#endif
-int set_screen_off_gestrue_failure_debug_mode(struct fts_ts_data *ts_data, u8 debug_mode);
-int get_screen_off_gestrue_failure_debug_info(struct fts_ts_data *ts_data,
-        u8 *data, size_t data_len);
-
-#if FTS_FOD_EN
-void fts_fod_enable(int enable);
+void fts_fod_recovery(void);
 #endif
 
 /* Apk and functions */
+int fts_create_proc(struct fts_ts_data *ts_data);
 void fts_remove_proc(struct fts_ts_data *ts_data);
 int fts_create_apk_debug_channel(struct fts_ts_data *ts_data);
 void fts_release_apk_debug_channel(struct fts_ts_data *ts_data);
@@ -755,7 +774,6 @@ void fts_esdcheck_switch(struct fts_ts_data *ts_data, bool enable);
 void fts_esdcheck_proc_busy(struct fts_ts_data *ts_data, bool proc_debug);
 void fts_esdcheck_suspend(struct fts_ts_data *ts_data);
 void fts_esdcheck_resume(struct fts_ts_data *ts_data);
-bool fts_esdcheck_is_running(struct fts_ts_data *ts_data);
 
 /* Host test */
 #if FTS_TEST_EN
@@ -774,11 +792,10 @@ int fts_fwupg_exit(struct fts_ts_data *ts_data);
 int fts_upgrade_bin(char *fw_name, bool force);
 int fts_enter_test_environment(bool test_state);
 int fts_flash_read(u32 addr, u8 *buf, u32 len);
-int fts_enter_normal_fw(void);
-int fts_fw_recovery(void);
+int fts_read_lockdown_info_proc(u8 *buf);
+/* int fts_fw_recovery(void); */
 
 /* Other */
-void fts_msleep(unsigned long msecs);
 int fts_reset_proc(int hdelayms);
 int fts_recover_after_reset(void);
 int fts_check_cid(struct fts_ts_data *ts_data, u8 id_h);
@@ -792,17 +809,12 @@ int fts_ex_mode_recovery(struct fts_ts_data *ts_data);
 void fts_irq_disable(void);
 void fts_irq_enable(void);
 
-int fts_fwdbg_init(struct fts_ts_data *ts_data);
-int fts_fwdbg_exit(struct fts_ts_data *ts_data);
-int fts_fwdbg_readdata(struct fts_ts_data *ts_data, u8 *buf);
-void fts_fwdbg_handle_reset(struct fts_ts_data *ts_data);
-
 int fts_get_lockdown_information(struct fts_ts_data *ts_data);
 
 extern int mi_disp_set_fod_queue_work(u32 fod_btn, bool from_touch);
 
 /* Functional encapsulation start */
-int fts_charger_on(struct fts_ts_data *ts_data, int charger_state);
+int fts_charger_on(struct fts_ts_data *ts_data, bool on);
 int fts_palm_on(struct fts_ts_data *ts_data, bool on);
 /* Functional encapsulation end */
 

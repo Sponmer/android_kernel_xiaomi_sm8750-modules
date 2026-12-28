@@ -16,46 +16,46 @@
  */
 
 /*****************************************************************************
-*
-* File Name: focaltech_point_report_check.c
-*
-* Author: Focaltech Driver Team
-*
-* Created: 2016-11-16
-*
-* Abstract: point report check function
-*
-* Version: v1.0
-*
-* Revision History:
-*
-*****************************************************************************/
+ *
+ * File Name: focaltech_point_report_check.c
+ *
+ * Author: Focaltech Driver Team
+ *
+ * Created: 2016-11-16
+ *
+ * Abstract: point report check function
+ *
+ * Version: v1.0
+ *
+ * Revision History:
+ *
+ *****************************************************************************/
 
 /*****************************************************************************
-* Included header files
-*****************************************************************************/
+ * Included header files
+ *****************************************************************************/
 #include "focaltech_core.h"
 
 /*****************************************************************************
-* Private constant and macro definitions using #define
-*****************************************************************************/
-#define POINT_REPORT_CHECK_WAIT_TIME                200    /* unit:ms */
-#define PRC_INTR_INTERVALS                          100    /* unit:ms */
+ * Private constant and macro definitions using #define
+ *****************************************************************************/
+#define POINT_REPORT_CHECK_WAIT_TIME            200 /* unit:ms */
+#define PRC_INTR_INTERVALS                      100 /* unit:ms */
 
 /*****************************************************************************
-* Static variables
-*****************************************************************************/
+ * Static variables
+ *****************************************************************************/
 
 /*****************************************************************************
 * functions body
 *****************************************************************************/
 /*****************************************************************************
-*  Name: fts_prc_func
-*  Brief: fts point report check work func, report whole up of points
-*  Input:
-*  Output:
-*  Return:
-*****************************************************************************/
+ * Name: fts_prc_func
+ * Brief: fts point report check work func, report whole up of points
+ * Input:
+ * Output:
+ * Return:
+ *****************************************************************************/
 static void fts_prc_func(struct work_struct *work)
 {
     struct fts_ts_data *ts_data = container_of(work,
@@ -84,15 +84,15 @@ static void fts_prc_func(struct work_struct *work)
 }
 
 /*****************************************************************************
-*  Name: fts_prc_queue_work
-*  Brief: fts point report check queue work, call it when interrupt comes
-*  Input:
-*  Output:
-*  Return:
-*****************************************************************************/
+ * Name: fts_prc_queue_work
+ * Brief: fts point report check queue work, call it when interrupt comes
+ * Input:
+ * Output:
+ * Return:
+ *****************************************************************************/
 void fts_prc_queue_work(struct fts_ts_data *ts_data)
 {
-    if (ts_data->prc_support && !ts_data->prc_mode && !ts_data->suspended && ts_data->ts_workqueue) {
+    if (ts_data->prc_support && !ts_data->prc_mode && !ts_data->suspended) {
         queue_delayed_work(ts_data->ts_workqueue, &ts_data->prc_work,
                            msecs_to_jiffies(POINT_REPORT_CHECK_WAIT_TIME));
         ts_data->prc_mode = 1;
@@ -100,9 +100,8 @@ void fts_prc_queue_work(struct fts_ts_data *ts_data)
 }
 
 
-static ssize_t fts_prc_store(
-    struct device *dev,
-    struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t fts_prc_store(struct device *dev,
+                             struct device_attribute *attr, const char *buf, size_t count)
 {
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
     struct input_dev *input_dev = ts_data->input_dev;
@@ -121,35 +120,37 @@ static ssize_t fts_prc_store(
     return count;
 }
 
-static ssize_t fts_prc_show(
-    struct device *dev, struct device_attribute *attr, char *buf)
+static ssize_t fts_prc_show(struct device *dev,
+                            struct device_attribute *attr, char *buf)
 {
     int count;
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
     struct input_dev *input_dev = ts_data->input_dev;
 
     mutex_lock(&input_dev->mutex);
-    count = snprintf(buf, PAGE_SIZE, "PRC: %s\n", \
+    count = snprintf(buf, PAGE_SIZE, "PRC: %s\n",
                      ts_data->prc_support ? "Enable" : "Disable");
     mutex_unlock(&input_dev->mutex);
 
     return count;
 }
 
-static DEVICE_ATTR(fts_prc, S_IRUGO | S_IWUSR, fts_prc_show, fts_prc_store);
+/* static DEVICE_ATTR(fts_prc, S_IRUGO | S_IWUSR, fts_prc_show, fts_prc_store); */
+
+static DEVICE_ATTR_RW(fts_prc);
 
 /*****************************************************************************
-*  Name: fts_point_report_check_init
-*  Brief:
-*  Input:
-*  Output:
-*  Return: < 0: Fail to create esd check queue
-*****************************************************************************/
+ * Name: fts_point_report_check_init
+ * Brief:
+ * Input:
+ * Output:
+ * Return: < 0: Fail to create esd check queue
+ *****************************************************************************/
 int fts_point_report_check_init(struct fts_ts_data *ts_data)
 {
     int ret = 0;
 
-    FTS_FUNC_ENTER();
+    FTS_VERBOSE("Enter");
 
     if (ts_data->ts_workqueue) {
         INIT_DELAYED_WORK(&ts_data->prc_work, fts_prc_func);
@@ -164,22 +165,22 @@ int fts_point_report_check_init(struct fts_ts_data *ts_data)
     }
 
     ts_data->prc_support = FTS_POINT_REPORT_CHECK_EN;
-    FTS_FUNC_EXIT();
+    FTS_VERBOSE("Exit");
     return 0;
 }
 
 /*****************************************************************************
-*  Name: fts_point_report_check_exit
-*  Brief:
-*  Input:
-*  Output:
-*  Return:
-*****************************************************************************/
+ * Name: fts_point_report_check_exit
+ * Brief:
+ * Input:
+ * Output:
+ * Return:
+ *****************************************************************************/
 int fts_point_report_check_exit(struct fts_ts_data *ts_data)
 {
-    FTS_FUNC_ENTER();
+    FTS_VERBOSE("Enter");
     cancel_delayed_work_sync(&ts_data->prc_work);
     sysfs_remove_file(&ts_data->dev->kobj, &dev_attr_fts_prc.attr);
-    FTS_FUNC_EXIT();
+    FTS_VERBOSE("Exit");
     return 0;
 }

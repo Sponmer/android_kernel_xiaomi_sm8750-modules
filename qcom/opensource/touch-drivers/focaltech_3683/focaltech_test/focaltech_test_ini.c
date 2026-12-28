@@ -15,7 +15,7 @@
 /*****************************************************************************
  * Private constant and macro definitions using #define
  *****************************************************************************/
-#define FTS_INI_REQUEST_SUPPORT              1
+#define FTS_INI_REQUEST_SUPPORT         1
 
 struct ini_ic_type ic_types[] = {
     {"FT5X46",  0x54000002},
@@ -167,7 +167,7 @@ static int fts_strncmp(const char *cs, const char *ct, int count)
     u8 c1 = 0, c2 = 0;
 
     while (count) {
-        if  ((*cs == '\0') || (*ct == '\0'))
+        if ((*cs == '\0') || (*ct == '\0'))
             return -1;
         c1 = TOLOWER(*cs++);
         c2 = TOLOWER(*ct++);
@@ -241,7 +241,7 @@ static int fts_test_get_ini_size(char *config_name)
     if (NULL == pfile)
         pfile = filp_open(filepath, O_RDONLY, 0);
     if (IS_ERR(pfile)) {
-        FTS_TEST_ERROR("error occured while opening file %s.",  filepath);
+        FTS_TEST_ERROR("error occured while opening file %s.", filepath);
         return -EIO;
     }
 
@@ -277,7 +277,7 @@ static int fts_test_read_ini_data(char *config_name, char *config_buf)
         pfile = filp_open(filepath, O_RDONLY, 0);
     }
     if (IS_ERR(pfile)) {
-        FTS_TEST_ERROR("error occured while opening file %s.",  filepath);
+        FTS_TEST_ERROR("error occured while opening file %s.", filepath);
         return -EIO;
     }
 
@@ -319,14 +319,10 @@ static int fts_test_get_ini_default(struct ini_data *ini, char *fwname)
 
     ret = fts_test_read_ini_data(fwname, ini->data);
     if (ret) {
-        if (ini->data) {
-            vfree(ini->data);
-            ini->data = NULL;
-        }
         FTS_TEST_ERROR("read ini file fail");
         return -ENODATA;
     }
-    ini->data[inisize] = '\n';  /* last line is null line */
+    ini->data[inisize] = '\n'; /* last line is null line */
 
     return 0;
 }
@@ -352,7 +348,6 @@ static int fts_test_get_ini_via_request_firmware(struct ini_data *ini, char *fwn
             ret = -ENOMEM;
         } else {
             memcpy(ini->data, fw->data, fw->size);
-            ini->data[fw->size] = '\n';
             ini->data[fw->size + 1] = '\n';
             ini->length = fw->size + 2;
         }
@@ -482,7 +477,7 @@ static int ini_parse_keyword(struct ini_data *ini, char *line_buffer)
     }
 
     offset = ini->keyword_num_total;
-    if (offset >= MAX_KEYWORD_NUM) {
+    if (offset > MAX_KEYWORD_NUM) {
         FTS_TEST_ERROR("keyword num(%d)>max(%d),please check MAX_KEYWORD_NUM",
                        ini->keyword_num_total, MAX_KEYWORD_NUM);
         return -ENODATA;
@@ -519,6 +514,11 @@ static int ini_parse_section(struct ini_data *ini, char *line_buffer)
     section->keyword = (struct ini_keyword *)&ini->tmp[ini->keyword_num_total];
     section->keyword_num = 0;
     ini->section_num++;
+    if (ini->section_num > MAX_INI_SECTION_NUM) {
+        FTS_TEST_ERROR("section num(%d)>max(%d), please check MAX_INI_SECTION_NUM",
+                       ini->section_num, MAX_INI_SECTION_NUM);
+        return -ENOMEM;
+    }
 
     return 0;
 }
@@ -1022,12 +1022,6 @@ static int get_test_threshold_mc_sc(void)
     fts_init_buffer(thr->scap_cb_hi_max, thr->basic.scap_cb_hi_max, sc_num, false, 0, 0);
     fts_init_buffer(thr->scap_cb_hov_min, thr->basic.scap_cb_hov_min, sc_num, false, 0, 0);
     fts_init_buffer(thr->scap_cb_hov_max, thr->basic.scap_cb_hov_max, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_cb_sdt_min, thr->basic.scap_cb_sdt_min, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_cb_sdt_max, thr->basic.scap_cb_sdt_max, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_cb_hybrid_min, thr->basic.scap_cb_hybrid_min, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_cb_hybrid_max, thr->basic.scap_cb_hybrid_max, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_cb_normal_diff_min, thr->basic.scap_cb_normal_diff_min, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_cb_normal_diff_max, thr->basic.scap_cb_normal_diff_max, sc_num, false, 0, 0);
     fts_init_buffer(thr->scap_cb_off_cf_min, thr->basic.scap_cb_off_cf_min, sc_num, false, 0, 0);
     fts_init_buffer(thr->scap_cb_off_cf_max, thr->basic.scap_cb_off_cf_max, sc_num, false, 0, 0);
     fts_init_buffer(thr->scap_cb_on_cf_min, thr->basic.scap_cb_on_cf_min, sc_num, false, 0, 0);
@@ -1040,23 +1034,12 @@ static int get_test_threshold_mc_sc(void)
     fts_init_buffer(thr->scap_rawdata_on_max, thr->basic.scap_rawdata_on_max, sc_num, false, 0, 0);
     fts_init_buffer(thr->scap_rawdata_hi_min, thr->basic.scap_rawdata_hi_min, sc_num, false, 0, 0);
     fts_init_buffer(thr->scap_rawdata_hi_max, thr->basic.scap_rawdata_hi_max, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_rawdata_hi_min2, thr->basic.scap_rawdata_hi_min2, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_rawdata_hi_max2, thr->basic.scap_rawdata_hi_max2, sc_num, false, 0, 0);
     fts_init_buffer(thr->scap_rawdata_hov_min, thr->basic.scap_rawdata_hov_min, sc_num, false, 0, 0);
     fts_init_buffer(thr->scap_rawdata_hov_max, thr->basic.scap_rawdata_hov_max, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_rawdata_sdt_min, thr->basic.scap_rawdata_sdt_min, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_rawdata_sdt_max, thr->basic.scap_rawdata_sdt_max, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_rawdata_hybrid_min, thr->basic.scap_rawdata_hybrid_min, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_rawdata_hybrid_max, thr->basic.scap_rawdata_hybrid_max, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_rawdata_normal_diff_min, thr->basic.scap_rawdata_normal_diff_min, sc_num, false, 0, 0);
-    fts_init_buffer(thr->scap_rawdata_normal_diff_max, thr->basic.scap_rawdata_normal_diff_max, sc_num, false, 0, 0);
     fts_init_buffer(thr->panel_differ_min, thr->basic.panel_differ_min, node_num, false, 0, 0);
     fts_init_buffer(thr->panel_differ_max, thr->basic.panel_differ_max, node_num, false, 0, 0);
     fts_init_buffer(thr->noise_min, 0, node_num, false, 0, 0);
     fts_init_buffer(thr->noise_max, thr->basic.noise_max, node_num, false, 0, 0);
-
-    fts_init_buffer(thr->initial_rawdata_min, thr->basic.initial_rawdata_min, node_num, false, 0, 0);
-    fts_init_buffer(thr->initial_rawdata_max, thr->basic.initial_rawdata_max, node_num, false, 0, 0);
 
     /* detail threshold */
     get_detail_threshold("RawData_Min_High_Tx", true, thr->rawdata_h_min, node_num);
@@ -1067,8 +1050,8 @@ static int get_test_threshold_mc_sc(void)
     }
     get_detail_threshold("Tx_Linearity_Max_Tx", true, thr->tx_linearity_max, node_num);
     get_detail_threshold("Rx_Linearity_Max_Tx", true, thr->rx_linearity_max, node_num);
-    get_detail_threshold("McapCMBTest_Min_Hole_Tx", true, thr->mcap_cmb_min, node_num);
-    get_detail_threshold("McapCMBTest_Max_Hole_Tx", true, thr->mcap_cmb_max, node_num);
+    get_detail_threshold("McapCMBTest_Min_Hole", true, thr->mcap_cmb_min, node_num);
+    get_detail_threshold("McapCMBTest_Max_Hole", true, thr->mcap_cmb_max, node_num);
     get_detail_threshold("ScapCB_OFF_Min_", true, thr->scap_cb_off_min, sc_num);
     get_detail_threshold("ScapCB_OFF_Max_", true, thr->scap_cb_off_max, sc_num);
     get_detail_threshold("ScapCB_ON_Min_", true, thr->scap_cb_on_min, sc_num);
@@ -1077,8 +1060,6 @@ static int get_test_threshold_mc_sc(void)
     get_detail_threshold("ScapCB_High_Max_", true, thr->scap_cb_hi_max, sc_num);
     get_detail_threshold("ScapCB_Hov_Min_", true, thr->scap_cb_hov_min, sc_num);
     get_detail_threshold("ScapCB_Hov_Max_", true, thr->scap_cb_hov_max, sc_num);
-    get_detail_threshold("ScapCB_Hybrid_Min_", true, thr->scap_cb_hybrid_min, sc_num);
-    get_detail_threshold("ScapCB_Hybrid_Max_", true, thr->scap_cb_hybrid_max, sc_num);
     get_detail_threshold("ScapRawData_OFF_Min_", true, thr->scap_rawdata_off_min, sc_num);
     get_detail_threshold("ScapRawData_OFF_Max_", true, thr->scap_rawdata_off_max, sc_num);
     get_detail_threshold("ScapRawData_ON_Min_", true, thr->scap_rawdata_on_min, sc_num);
@@ -1087,15 +1068,9 @@ static int get_test_threshold_mc_sc(void)
     get_detail_threshold("ScapRawData_High_Max_", true, thr->scap_rawdata_hi_max, sc_num);
     get_detail_threshold("ScapRawData_Hov_Min_", true, thr->scap_rawdata_hov_min, sc_num);
     get_detail_threshold("ScapRawData_Hov_Max_", true, thr->scap_rawdata_hov_max, sc_num);
-    get_detail_threshold("ScapRawData_Hybrid_Min_", true, thr->scap_rawdata_hybrid_min, sc_num);
-    get_detail_threshold("ScapRawData_Hybrid_Max_", true, thr->scap_rawdata_hybrid_max, sc_num);
     get_detail_threshold("Panel_Differ_Min_Tx", true, thr->panel_differ_min, node_num);
     get_detail_threshold("Panel_Differ_Max_Tx", true, thr->panel_differ_max, node_num);
     get_detail_threshold("NoistTestCoefficient_Tx", true, thr->noise_max, node_num);
-    get_detail_threshold("ScapRawData_High_Min2_", true, thr->scap_rawdata_hi_min2, sc_num);
-    get_detail_threshold("ScapRawData_High_Max2_", true, thr->scap_rawdata_hi_max2, sc_num);
-    get_detail_threshold("InitialRawdata_Min_Tx", true, thr->initial_rawdata_min, node_num);
-    get_detail_threshold("InitialRawdata_Max_Tx", true, thr->initial_rawdata_max, node_num);
     return 0;
 }
 
@@ -1136,8 +1111,6 @@ static void print_thr_mc_sc(void)
     FTS_TEST_DBG("short_cc:%d", thr->basic.short_cc);
     FTS_TEST_DBG("panel_differ_min:%d", thr->basic.panel_differ_min);
     FTS_TEST_DBG("panel_differ_max:%d", thr->basic.panel_differ_max);
-    FTS_TEST_DBG("initial_rawdata_min:%d", thr->basic.initial_rawdata_min);
-    FTS_TEST_DBG("initial_rawdata_max:%d", thr->basic.initial_rawdata_max);
     FTS_TEST_DBG("noise_max:%d,frame_num:%d,noise_mode:%d,polling:%d", thr->basic.noise_max,
                  thr->basic.noise_framenum, thr->basic.noise_mode, thr->basic.noise_polling);
 
@@ -1157,8 +1130,6 @@ static void print_thr_mc_sc(void)
     print_buffer(thr->scap_cb_hi_max, tdata->sc_node.node_num, tdata->sc_node.rx_num);
     print_buffer(thr->scap_cb_hov_min, tdata->sc_node.node_num, tdata->sc_node.rx_num);
     print_buffer(thr->scap_cb_hov_max, tdata->sc_node.node_num, tdata->sc_node.rx_num);
-    print_buffer(thr->scap_cb_hybrid_min, tdata->sc_node.node_num, tdata->sc_node.rx_num);
-    print_buffer(thr->scap_cb_hybrid_max, tdata->sc_node.node_num, tdata->sc_node.rx_num);
     print_buffer(thr->scap_cb_off_cf_min, tdata->sc_node.node_num, tdata->sc_node.rx_num);
     print_buffer(thr->scap_cb_off_cf_max, tdata->sc_node.node_num, tdata->sc_node.rx_num);
     print_buffer(thr->scap_cb_on_cf_min, tdata->sc_node.node_num, tdata->sc_node.rx_num);
@@ -1176,13 +1147,6 @@ static void print_thr_mc_sc(void)
     print_buffer(thr->panel_differ_min, tdata->node.node_num, tdata->node.rx_num);
     print_buffer(thr->panel_differ_max, tdata->node.node_num, tdata->node.rx_num);
     print_buffer(thr->noise_max, tdata->node.node_num, tdata->node.rx_num);
-    print_buffer(thr->scap_rawdata_hi_min2, tdata->sc_node.node_num, tdata->sc_node.rx_num);
-    print_buffer(thr->scap_rawdata_hi_max2, tdata->sc_node.node_num, tdata->sc_node.rx_num);
-    print_buffer(thr->scap_rawdata_hybrid_min, tdata->sc_node.node_num, tdata->sc_node.rx_num);
-    print_buffer(thr->scap_rawdata_hybrid_max, tdata->sc_node.node_num, tdata->sc_node.rx_num);
-
-    print_buffer(thr->initial_rawdata_min, tdata->node.node_num, tdata->node.rx_num);
-    print_buffer(thr->initial_rawdata_max, tdata->node.node_num, tdata->node.rx_num);
 }
 
 static int ini_init_test_mc_sc(void)
@@ -1359,11 +1323,9 @@ static void ini_init_interface(struct ini_data *ini)
     ini_get_string_value("Interface", "IC_Type", str);
     snprintf(ini->ic_name, MAX_IC_NAME_LEN, "%s", str);
 
-    ini_get_string_value("INIVerInfo", "INIVerInfoValue", fts_data->ini_ver);
-
     value = ini_get_ic_code(str);
     ini->ic_code = value;
-    FTS_TEST_INFO("ic name:%s, ic code:%x, ini ver:%s", ini->ic_name, ini->ic_code, fts_data->ini_ver);
+    FTS_TEST_INFO("ic name:%s, ic code:%x", ini->ic_name, ini->ic_code);
 
     if (tdata->func->hwtype == IC_HW_MC_SC) {
         get_value_interface("Normalize_Type", &value);
@@ -1429,7 +1391,6 @@ int fts_test_get_testparam_from_ini(char *config_name)
 #else
         FTS_TEST_ERROR("get ini fail");
         return ret;
-
 #endif
     }
 
@@ -1472,4 +1433,3 @@ get_ini_err:
 
     return ret;
 }
-

@@ -16,71 +16,70 @@
  */
 
 /*****************************************************************************
-*
-* File Name: focaltech_esdcheck.c
-*
-*    Author: Focaltech Driver Team
-*
-*   Created: 2016-08-03
-*
-*  Abstract: ESD check function
-*
-*   Version: v1.0
-*
-* Revision History:
-*        v1.0:
-*            First release. By luougojin 2016-08-03
-*        v1.1: By luougojin 2017-02-15
-*            1. Add LCD_ESD_PATCH to control idc_esdcheck_lcderror
-*****************************************************************************/
+ *
+ * File Name: focaltech_esdcheck.c
+ *
+ *    Author: Focaltech Driver Team
+ *
+ *   Created: 2016-08-03
+ *
+ *  Abstract: ESD check function
+ *
+ *   Version: v1.0
+ *
+ * Revision History:
+ *        v1.0:
+ *            First release. By luougojin 2016-08-03
+ *        v1.1: By luougojin 2017-02-15
+ *            1. Add LCD_ESD_PATCH to control idc_esdcheck_lcderror
+ *****************************************************************************/
 
 /*****************************************************************************
-* Included header files
-*****************************************************************************/
+ * Included header files
+ *****************************************************************************/
 #include "focaltech_core.h"
 
 /*****************************************************************************
-* Private constant and macro definitions using #define
-*****************************************************************************/
-#define ESDCHECK_WAIT_TIME              1000    /* ms */
+ * Private constant and macro definitions using #define
+ *****************************************************************************/
+#define ESDCHECK_WAIT_TIME              1000 /* ms */
 #define LCD_ESD_PATCH                   0
 #define ESDCHECK_INTRCNT_MAX            2
-#define ESD_INTR_INTERVALS              200    /* unit:ms */
+#define ESD_INTR_INTERVALS              200 /* unit:ms */
 
 /*****************************************************************************
-* Private enumerations, structures and unions using typedef
-*****************************************************************************/
+ * Private enumerations, structures and unions using typedef
+ *****************************************************************************/
 struct fts_esdcheck_st {
-    u8      mode                : 1;    /* 1- esd check is running 0- esd check is stop */
-    u8      suspend             : 1;
-    u8      proc_debug          : 1;    /* apk or adb use */
-    u8      intr                : 1;    /* 1- Interrupt trigger */
-    u8      unused              : 4;
-    u8      intr_cnt;
-    u8      flow_work_hold_cnt;         /* Flow Work Cnt(reg0x91) keep a same value for x times. >=5 times is ESD, need reset */
-    u8      flow_work_cnt_last;         /* Save Flow Work Cnt(reg0x91) value */
-    u32     hardware_reset_cnt;
-    u32     nack_cnt;
-    u32     dataerror_cnt;
+    u8 mode         : 1; /* 1- need check esd 0- no esd check */
+    u8 suspend      : 1;
+    u8 proc_debug   : 1; /* apk or adb use */
+    u8 intr         : 1; /* 1- Interrupt trigger */
+    u8 unused       : 4;
+    u8 intr_cnt;
+    u8 flow_work_hold_cnt; /* Flow Work Cnt(reg0x91) keep a same value for x times. >=5 times is ESD, need reset */
+    u8 flow_work_cnt_last; /* Save Flow Work Cnt(reg0x91) value */
+    u32 hardware_reset_cnt;
+    u32 nack_cnt;
+    u32 dataerror_cnt;
 };
 
-
 /*****************************************************************************
-* Static variables
-*****************************************************************************/
+ * Static variables
+ *****************************************************************************/
 static struct fts_esdcheck_st fts_esdcheck_data;
 
 /*****************************************************************************
-* Global variable or extern global variabls/functions
-*****************************************************************************/
+ * Global variable or extern global variabls/functions
+ *****************************************************************************/
 
 /*****************************************************************************
-* Static function prototypes
-*****************************************************************************/
+ * Static function prototypes
+ *****************************************************************************/
 
 /*****************************************************************************
-* functions body
-*****************************************************************************/
+ * functions body
+ *****************************************************************************/
 #if LCD_ESD_PATCH
 int lcd_need_reset;
 static int tp_need_recovery; /* LCD reset cause Tp reset */
@@ -105,10 +104,10 @@ int idc_esdcheck_lcderror(struct fts_ts_data *ts_data)
 
     if (val == 0xAA) {
         /*
-        * 1. Set flag lcd_need_reset = 1;
-        * 2. LCD driver need reset(recovery) LCD and set lcd_need_reset to 0
-        * 3. recover TP state
-        */
+         * 1. Set flag lcd_need_reset = 1;
+         * 2. LCD driver need reset(recovery) LCD and set lcd_need_reset to 0
+         * 3. recover TP state
+         */
         FTS_INFO("LCD ESD, need execute LCD reset");
         lcd_need_reset = 1;
         tp_need_recovery = 1;
@@ -120,7 +119,7 @@ int idc_esdcheck_lcderror(struct fts_ts_data *ts_data)
 
 static int fts_esdcheck_tp_reset(struct fts_ts_data *ts_data)
 {
-    FTS_FUNC_ENTER();
+    FTS_VERBOSE("Enter");
 
     fts_esdcheck_data.flow_work_hold_cnt = 0;
     fts_esdcheck_data.hardware_reset_cnt++;
@@ -129,7 +128,7 @@ static int fts_esdcheck_tp_reset(struct fts_ts_data *ts_data)
     fts_release_all_finger();
     fts_tp_state_recovery(ts_data);
 
-    FTS_FUNC_EXIT();
+    FTS_VERBOSE("Exit");
     return 0;
 }
 
@@ -153,7 +152,7 @@ static bool get_chip_id(struct fts_ts_data *ts_data)
                 fts_esdcheck_data.dataerror_cnt++;
             }
         }
-        fts_msleep(10);
+        msleep(10);
     }
 
     /* if can't get correct data in 3 times, then need hardware reset */
@@ -166,18 +165,18 @@ static bool get_chip_id(struct fts_ts_data *ts_data)
 }
 
 /*****************************************************************************
-*  Name: get_flow_cnt
-*  Brief: Read flow cnt(0x91)
-*  Input:
-*  Output:
-*  Return:  1(true) - Reg 0x91(flow cnt) abnormal: hold a value for 5 times
-*           0(false) - Reg 0x91(flow cnt) normal
-*****************************************************************************/
+ * Name: get_flow_cnt
+ * Brief: Read flow cnt(0x91)
+ * Input:
+ * Output:
+ * Return:  1(true) - Reg 0x91(flow cnt) abnormal: hold a value for 5 times
+ *          0(false) - Reg 0x91(flow cnt) normal
+ *****************************************************************************/
 static bool get_flow_cnt(struct fts_ts_data *ts_data)
 {
-    int     ret = 0;
-    u8      reg_value = 0;
-    u8      reg_addr = 0;
+    int ret = 0;
+    u8 reg_value = 0;
+    u8 reg_addr = 0;
 
     reg_addr = FTS_REG_FLOW_WORK_CNT;
     ret = fts_read(&reg_addr, 1, &reg_value, 1);
@@ -207,10 +206,10 @@ static bool get_flow_cnt(struct fts_ts_data *ts_data)
 
 static int esdcheck_algorithm(struct fts_ts_data *ts_data)
 {
-    int     ret = 0;
-    u8      reg_value = 0;
-    u8      reg_addr = 0;
-    bool    hardware_reset = 0;
+    int ret = 0;
+    u8 reg_value = 0;
+    u8 reg_addr = 0;
+    bool hardware_reset = 0;
     unsigned long intr_timeout = msecs_to_jiffies(ESD_INTR_INTERVALS);
 
     /* 1. esdcheck is interrupt, then return */
@@ -240,7 +239,7 @@ static int esdcheck_algorithm(struct fts_ts_data *ts_data)
     ret = fts_read_reg(reg_addr, &reg_value);
     if ( ret < 0 ) {
         fts_esdcheck_data.nack_cnt++;
-    } else if ( (reg_value & 0x70) ==  FTS_REG_WORKMODE_FACTORY_VALUE) {
+    } else if ( (reg_value & 0x70) == FTS_REG_WORKMODE_FACTORY_VALUE) {
         FTS_DEBUG("in factory mode(%x), no check esd", reg_value);
         return 0;
     }
@@ -270,7 +269,17 @@ static void esdcheck_func(struct work_struct *work)
     struct fts_ts_data *ts_data = container_of(work,
                                   struct fts_ts_data, esdcheck_work.work);
 
-    if (ts_data->esd_support) {
+#ifdef CONFIG_TRUSTED_TOUCH
+    if (ts_data->tui_process) {
+        if (wait_for_completion_interruptible(&fts_data->tui_finish)) {
+            FTS_ERROR("cautious, ERESTARTSYS may cause cmd loss recomand try again\n");
+            return;
+        }
+        FTS_INFO("wait finished, its time to go ahead\n");
+    }
+#endif
+
+    if (ts_data->esd_support && fts_esdcheck_data.mode) {
 #if LCD_ESD_PATCH
         idc_esdcheck_lcderror(ts_data);
 #endif
@@ -281,13 +290,13 @@ static void esdcheck_func(struct work_struct *work)
 }
 
 /*****************************************************************************
-*  Name: fts_esdcheck_proc_busy
-*  Brief: When APK or ADB command access TP via driver, then need set proc_debug,
-*         then will not check ESD.
-*  Input:
-*  Output:
-*  Return:
-*****************************************************************************/
+ * Name: fts_esdcheck_proc_busy
+ * Brief: When APK or ADB command access TP via driver, then need set proc_debug,
+ *        then will not check ESD.
+ * Input:
+ * Output:
+ * Return:
+ *****************************************************************************/
 void fts_esdcheck_proc_busy(struct fts_ts_data *ts_data, bool proc_debug)
 {
     if (ts_data->esd_support) {
@@ -296,61 +305,61 @@ void fts_esdcheck_proc_busy(struct fts_ts_data *ts_data, bool proc_debug)
 }
 
 /*****************************************************************************
-*  Name: fts_esdcheck_switch
-*  Brief: FTS esd check function switch.
-*  Input:   enable:  1 - Enable esd check
-*                    0 - Disable esd check
-*  Output:
-*  Return:
-*****************************************************************************/
+ * Name: fts_esdcheck_switch
+ * Brief: FTS esd check function switch.
+ * Input:   enable:  1 - Enable esd check
+ *                   0 - Disable esd check
+ * Output:
+ * Return:
+ *****************************************************************************/
 void fts_esdcheck_switch(struct fts_ts_data *ts_data, bool enable)
 {
     if (ts_data->esd_support) {
-        if (fts_esdcheck_data.mode ^ enable) {
+        FTS_VERBOSE("Enter");
+        if (fts_esdcheck_data.mode == ENABLE) {
             if (enable) {
-                FTS_INFO("ESD check start");
+                FTS_DEBUG("ESD check start");
                 fts_esdcheck_data.flow_work_hold_cnt = 0;
                 fts_esdcheck_data.flow_work_cnt_last = 0;
                 fts_esdcheck_data.intr = 0;
                 fts_esdcheck_data.intr_cnt = 0;
-                fts_esdcheck_data.mode = ENABLE;
                 queue_delayed_work(ts_data->ts_workqueue,
                                    &ts_data->esdcheck_work,
                                    msecs_to_jiffies(ESDCHECK_WAIT_TIME));
             } else {
-                FTS_INFO("ESD check stop");
+                FTS_DEBUG("ESD check stop");
                 cancel_delayed_work_sync(&ts_data->esdcheck_work);
-                fts_esdcheck_data.mode = DISABLE;
             }
         }
+        FTS_VERBOSE("Exit");
     }
 }
 
 void fts_esdcheck_suspend(struct fts_ts_data *ts_data)
 {
     if (ts_data->esd_support) {
-        FTS_FUNC_ENTER();
+        FTS_VERBOSE("Enter");
         fts_esdcheck_switch(ts_data, DISABLE);
         fts_esdcheck_data.suspend = 1;
         fts_esdcheck_data.intr = 0;
         fts_esdcheck_data.intr_cnt = 0;
-        FTS_FUNC_EXIT();
+        FTS_VERBOSE("Exit");
     }
 }
 
 void fts_esdcheck_resume(struct fts_ts_data *ts_data)
 {
     if (ts_data->esd_support) {
-        FTS_FUNC_ENTER();
+        FTS_VERBOSE("Enter");
         fts_esdcheck_switch(ts_data, ENABLE);
         fts_esdcheck_data.suspend = 0;
         fts_esdcheck_data.intr = 0;
         fts_esdcheck_data.intr_cnt = 0;
-        FTS_FUNC_EXIT();
+        FTS_VERBOSE("Exit");
     }
 }
 
-static ssize_t fts_esdcheck_store(
+static ssize_t fts_esd_mode_store(
     struct device *dev,
     struct device_attribute *attr, const char *buf, size_t count)
 {
@@ -359,11 +368,11 @@ static ssize_t fts_esdcheck_store(
 
     mutex_lock(&input_dev->mutex);
     if (FTS_SYSFS_ECHO_ON(buf)) {
-        FTS_INFO("enable esdcheck");
+        FTS_DEBUG("enable esdcheck");
         ts_data->esd_support = ENABLE;
-        if (!ts_data->suspended) fts_esdcheck_switch(ts_data, ENABLE);
+        fts_esdcheck_switch(ts_data, ENABLE);
     } else if (FTS_SYSFS_ECHO_OFF(buf)) {
-        FTS_INFO("disable esdcheck");
+        FTS_DEBUG("disable esdcheck");
         fts_esdcheck_switch(ts_data, DISABLE);
         ts_data->esd_support = DISABLE;
     }
@@ -372,7 +381,7 @@ static ssize_t fts_esdcheck_store(
     return count;
 }
 
-static ssize_t fts_esdcheck_show(
+static ssize_t fts_esd_mode_show(
     struct device *dev, struct device_attribute *attr, char *buf)
 {
     int count;
@@ -380,8 +389,7 @@ static ssize_t fts_esdcheck_show(
     struct input_dev *input_dev = ts_data->input_dev;
 
     mutex_lock(&input_dev->mutex);
-    count = snprintf(buf, PAGE_SIZE, "Esd check: %s\n", \
-                     ts_data->esd_support ? "On" : "Off");
+    count = snprintf(buf, PAGE_SIZE, "Esd check: %s\n", ts_data->esd_support ? "On" : "Off");
     mutex_unlock(&input_dev->mutex);
 
     return count;
@@ -392,7 +400,8 @@ static ssize_t fts_esdcheck_show(
  *   write example:echo 01 > fts_esd_mode   ---make esdcheck enable
  *
  */
-static DEVICE_ATTR (fts_esd_mode, S_IRUGO | S_IWUSR, fts_esdcheck_show, fts_esdcheck_store);
+static DEVICE_ATTR_RW(fts_esd_mode);
+/* static DEVICE_ATTR (fts_esd_mode, S_IRUGO | S_IWUSR, fts_esdcheck_show, fts_esdcheck_store); */
 
 static struct attribute *fts_esd_mode_attrs[] = {
 
@@ -400,18 +409,27 @@ static struct attribute *fts_esd_mode_attrs[] = {
     NULL,
 };
 
-static struct attribute_group fts_esdcheck_group = {
+static struct attribute_group fts_esd_group = {
     .attrs = fts_esd_mode_attrs,
 };
 
-bool fts_esdcheck_is_running(struct fts_ts_data *ts_data)
+static int fts_create_esd_sysfs(struct device *dev)
 {
-    return fts_esdcheck_data.mode;
+    int ret = 0;
+
+    ret = sysfs_create_group(&dev->kobj, &fts_esd_group);
+    if (ret != 0) {
+        /* FTS_ERROR("fts_create_esd_sysfs(sysfs) create fail"); */
+        FTS_ERROR("%s : create fail", __func__);
+        sysfs_remove_group(&dev->kobj, &fts_esd_group);
+        return ret;
+    }
+    return 0;
 }
 
 int fts_esdcheck_init(struct fts_ts_data *ts_data)
 {
-    FTS_FUNC_ENTER();
+    FTS_VERBOSE("Enter");
 
     if (ts_data->ts_workqueue) {
         INIT_DELAYED_WORK(&ts_data->esdcheck_work, esdcheck_func);
@@ -421,14 +439,14 @@ int fts_esdcheck_init(struct fts_ts_data *ts_data)
     }
 
     memset((u8 *)&fts_esdcheck_data, 0, sizeof(struct fts_esdcheck_st));
-    fts_esdcheck_data.mode = DISABLE;
+
+    fts_esdcheck_data.mode = ENABLE;
+    fts_esdcheck_data.intr = 0;
+    fts_esdcheck_data.intr_cnt = 0;
+    fts_create_esd_sysfs(ts_data->dev);
     ts_data->esd_support = FTS_ESDCHECK_EN;
-    if (sysfs_create_group(&ts_data->dev->kobj, &fts_esdcheck_group)) {
-        FTS_ERROR("fts_create_esd_sysfs(sysfs) create fail");
-        sysfs_remove_group(&ts_data->dev->kobj, &fts_esdcheck_group);
-    }
     fts_esdcheck_switch(ts_data, ENABLE);
-    FTS_FUNC_EXIT();
+    FTS_VERBOSE("Exit");
     return 0;
 }
 
@@ -437,6 +455,6 @@ int fts_esdcheck_exit(struct fts_ts_data *ts_data)
     fts_esdcheck_data.mode = DISABLE;
     ts_data->esd_support = DISABLE;
     cancel_delayed_work_sync(&ts_data->esdcheck_work);
-    sysfs_remove_group(&ts_data->dev->kobj, &fts_esdcheck_group);
+    sysfs_remove_group(&ts_data->dev->kobj, &fts_esd_group);
     return 0;
 }

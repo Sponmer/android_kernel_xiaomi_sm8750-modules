@@ -44,7 +44,7 @@
 struct fts_test *fts_ftest;
 
 struct test_funcs *test_func_list[] = {
-    &test_func_ft5883,
+    &test_func_ft5672,
 };
 
 /*****************************************************************************
@@ -99,18 +99,13 @@ void print_buffer(int *buffer, int length, int line_num)
     tmpline = line_num ? line_num : length;
     tmplen = tmpline * 6 + 128;
     tmpbuf = kzalloc(tmplen, GFP_KERNEL);
-    if (!tmpbuf) {
-        FTS_TEST_DBG("kzalloc fail, tmpbuf is NULL");
-        return;
-    }
 
     for (i = 0; i < length; i = i + tmpline) {
         cnt = 0;
         for (j = 0; j < tmpline; j++) {
-            if ((cnt >= tmplen) || ((i + j) >= length))
-                break;
             cnt += snprintf(tmpbuf + cnt, tmplen - cnt, "%5d ", buffer[i + j]);
-            if (cnt >= tmplen) cnt = tmplen - 1;
+            if ((cnt >= tmplen) || ((i + j + 1) >= length))
+                break;
         }
         FTS_TEST_DBG("%s", tmpbuf);
     }
@@ -122,8 +117,7 @@ void print_buffer(int *buffer, int length, int line_num)
 /********************************************************************
  * test read/write interface
  *******************************************************************/
-static int fts_test_bus_read(
-    u8 *cmd, int cmdlen, u8 *data, int datalen)
+static int fts_test_bus_read(u8 *cmd, int cmdlen, u8 *data, int datalen)
 {
     int ret = 0;
 
@@ -300,10 +294,8 @@ int enter_work_mode(void)
                     FTS_TEST_INFO("enter work mode success");
                     sys_delay(200);
                     return 0;
-                } else {
+                } else
                     sys_delay(FACTORY_TEST_DELAY);
-                    FTS_TEST_INFO("enter work mode read, value mode = 0x%x", mode);
-                }
             }
         }
 
@@ -342,7 +334,6 @@ int enter_factory_mode(void)
                     return 0;
                 } else
                     sys_delay(FACTORY_TEST_DELAY);
-                FTS_TEST_INFO("enter factory mode read, value mode = 0x%x", mode);
             }
         }
 
@@ -370,7 +361,6 @@ int read_mass_data(u8 addr, int byte_num, int *buf)
     int ret = 0;
     int i = 0;
     u8 *data = NULL;
-
     data = (u8 *)fts_malloc(byte_num * sizeof(u8));
     if (data == NULL) {
         FTS_TEST_SAVE_ERR("mass data buffer malloc fail\n");
@@ -378,8 +368,6 @@ int read_mass_data(u8 addr, int byte_num, int *buf)
     }
 
     /* read rawdata buffer */
-    FTS_TEST_INFO("mass data len:%d", byte_num);
-    FTS_TEST_INFO("mass data %p", data);
     ret = fts_test_read(addr, data, byte_num);
     if (ret < 0) {
         FTS_TEST_SAVE_ERR("read mass data fail\n");
@@ -873,7 +861,8 @@ bool compare_data(int *data, int min, int max, int min_vk, int max_vk, bool key)
     return result;
 }
 
-bool compare_data_new(struct item_error_result *eresult, int *data, int min, int max, int min_vk, int max_vk, bool key)
+bool compare_data_new(struct item_error_result *eresult, int *data, int min,
+                      int max, int min_vk, int max_vk, bool key)
 {
     int i = 0;
     bool result = true;
@@ -910,9 +899,9 @@ bool compare_data_new(struct item_error_result *eresult, int *data, int min, int
                 continue;
 
             if ((data[i] < min_vk) || (data[i] > max_vk)) {
-                FTS_TEST_SAVE_ERR("test fail,node(%4d,%4d)=%5d,range=(%5d,%5d)\n",
-                                  i / rx + 1, i % rx + 1,
-                                  data[i], min_vk, max_vk);
+                FTS_TEST_SAVE_ERR(
+                    "test fail,node(%4d,%4d)=%5d,range=(%5d,%5d)\n", i / rx + 1,
+                    i % rx + 1, data[i], min_vk, max_vk);
                 result = false;
             }
         }
@@ -921,8 +910,8 @@ bool compare_data_new(struct item_error_result *eresult, int *data, int min, int
     return result;
 }
 
-
-bool compare_array_new(struct item_error_result *eresult, int *data, int *min, int *max, bool key)
+bool compare_array_new(struct item_error_result *eresult, int *data, int *min,
+                       int *max, bool key)
 {
     int i = 0;
     bool result = true;
@@ -1061,8 +1050,8 @@ bool get_fw_wp(u8 wp_ch_sel, enum wp_type water_proof_type)
         break;
     case WATER_PROOF_ON_TX:
         /* Bit6:  0-check Rx+Tx in wp mode  1-check one channel
-             * Bit2:  0-check Tx in wp mode;  1-check Rx in wp mode
-        */
+         * Bit2:  0-check Tx in wp mode;  1-check Rx in wp mode
+         */
         fw_wp_state = (!(wp_ch_sel & 0x40) || !(wp_ch_sel & 0x04));
         break;
     case WATER_PROOF_ON_RX:
@@ -1074,9 +1063,9 @@ bool get_fw_wp(u8 wp_ch_sel, enum wp_type water_proof_type)
         break;
     case WATER_PROOF_OFF_TX:
         /* Bit1-0:  00-check Tx in non-wp mode
-             *          01-check Rx in non-wp mode
-             *          10:check Rx+Tx in non-wp mode
-        */
+         *          01-check Rx in non-wp mode
+         *          10:check Rx+Tx in non-wp mode
+         */
         fw_wp_state = ((0x0 == (wp_ch_sel & 0x03)) || (0x02 == (wp_ch_sel & 0x03)));
         break;
     case WATER_PROOF_OFF_RX:
@@ -1307,26 +1296,6 @@ void show_data_mc_sc(int *data)
     FTS_TEST_SAVE_INFO("\n");
 }
 /* mc_sc end*/
-// static void show_buffer_u8(u8 *buffer, int length, int line_num)
-// {
-//     int i = 0;
-//     int line_size = 0;
-//     int cnt = 0;
-//     char line_buf[1024] = { 0 };
-
-//     if (buffer && length) {
-//         line_size = line_num ? line_num : length;
-//         do {
-//             cnt += snprintf(line_buf + cnt, 1024 - cnt, "%02x,", buffer[i++]);
-//             if (((i % line_size) == 0) || (i == length) || (cnt >= 1024)) {
-//                 FTS_TEST_INFO("%s", line_buf);
-//                 cnt = 0;
-//                 memset(line_buf, 0, 1024);
-//             }
-//         } while (i < length);
-//     }
-// }
-
 
 #if CSV_SUPPORT || TXT_SUPPORT
 static int fts_test_save_test_data(char *file_name, char *data_buf, int len)
@@ -1345,7 +1314,7 @@ static int fts_test_save_test_data(char *file_name, char *data_buf, int len)
         pfile = filp_open(filepath, O_TRUNC | O_CREAT | O_RDWR, 0);
     }
     if (IS_ERR(pfile)) {
-        FTS_TEST_ERROR("error occured while opening file %s.",  filepath);
+        FTS_TEST_ERROR("error occured while opening file %s.", filepath);
         return -EIO;
     }
 
@@ -1394,10 +1363,14 @@ static int fts_test_malloc_free_data_txt(struct fts_test *tdata, bool allocate)
         FTS_TEST_SAVE_INFO("tx_num:%d, rx_num:%d, key_num:%d\n",
                            tdata->node.tx_num, tdata->node.rx_num,
                            tdata->node.key_num);
-        // FTS_TEST_SAVE_INFO("lockdown_info: 0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X\n",
-        //                  tdata->ts_data->lockdown_info[0], tdata->ts_data->lockdown_info[1], tdata->ts_data->lockdown_info[2],
-        //                  tdata->ts_data->lockdown_info[3], tdata->ts_data->lockdown_info[4], tdata->ts_data->lockdown_info[5],
-        //                  tdata->ts_data->lockdown_info[6], tdata->ts_data->lockdown_info[7]);
+        // FTS_TEST_SAVE_INFO("lockdown_info:
+        // 0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X,0x%02X\n",
+        //                  tdata->ts_data->lockdown_info[0],
+        // tdata->ts_data->lockdown_info[1], tdata->ts_data->lockdown_info[2],
+        //                  tdata->ts_data->lockdown_info[3],
+        // tdata->ts_data->lockdown_info[4], tdata->ts_data->lockdown_info[5],
+        //                  tdata->ts_data->lockdown_info[6],
+        // tdata->ts_data->lockdown_info[7]);
     } else {
         if (tdata->testresult) {
             vfree(tdata->testresult);
@@ -1566,7 +1539,7 @@ static void fts_test_save_data_csv(struct fts_test *tdata)
                                "%s", line2_buffer);
     }
 
-    /* line 3 ~ 10  "\n" */
+    /* line 3 ~ 10 "\n" */
     csv_length += snprintf(csv_buffer + csv_length,
                            CSV_BUFFER_LEN - csv_length,
                            "\n\n\n\n\n\n\n\n\n");
@@ -1703,7 +1676,6 @@ void fts_test_save_data(char *name, int code, int *data, int datacnt,
                 datalen = (tdata->node.tx_num + 1) * tdata->node.rx_num;
             else
                 datalen = tdata->node.tx_num * tdata->node.rx_num;
-
         }
     }
 
@@ -1790,12 +1762,6 @@ static int fts_test_malloc_free_mc_sc(struct fts_test *tdata, bool allocate)
         fts_malloc_r(thr->scap_cb_hi_max, buflen_sc);
         fts_malloc_r(thr->scap_cb_hov_min, buflen_sc);
         fts_malloc_r(thr->scap_cb_hov_max, buflen_sc);
-        fts_malloc_r(thr->scap_cb_hybrid_min, buflen_sc);
-        fts_malloc_r(thr->scap_cb_hybrid_max, buflen_sc);
-        fts_malloc_r(thr->scap_cb_sdt_min, buflen_sc);
-        fts_malloc_r(thr->scap_cb_sdt_max, buflen_sc);
-        fts_malloc_r(thr->scap_cb_normal_diff_min, buflen_sc);
-        fts_malloc_r(thr->scap_cb_normal_diff_max, buflen_sc);
         fts_malloc_r(thr->scap_cb_off_cf_min, buflen_sc);
         fts_malloc_r(thr->scap_cb_off_cf_max, buflen_sc);
         fts_malloc_r(thr->scap_cb_on_cf_min, buflen_sc);
@@ -1817,19 +1783,6 @@ static int fts_test_malloc_free_mc_sc(struct fts_test *tdata, bool allocate)
 
         fts_malloc_r(thr->noise_min, buflen);
         fts_malloc_r(thr->noise_max, buflen);
-
-        fts_malloc_r(thr->scap_rawdata_hi_min2, buflen_sc);
-        fts_malloc_r(thr->scap_rawdata_hi_max2, buflen_sc);
-
-        fts_malloc_r(thr->scap_rawdata_hybrid_min, buflen_sc);
-        fts_malloc_r(thr->scap_rawdata_hybrid_max, buflen_sc);
-        fts_malloc_r(thr->scap_rawdata_sdt_min, buflen_sc);
-        fts_malloc_r(thr->scap_rawdata_sdt_max, buflen_sc);
-        fts_malloc_r(thr->scap_rawdata_normal_diff_min, buflen_sc);
-        fts_malloc_r(thr->scap_rawdata_normal_diff_max, buflen_sc);
-
-        fts_malloc_r(thr->initial_rawdata_min, buflen);
-        fts_malloc_r(thr->initial_rawdata_max, buflen);
     } else {
         fts_free(thr->rawdata_h_min);
         fts_free(thr->rawdata_h_max);
@@ -1853,12 +1806,6 @@ static int fts_test_malloc_free_mc_sc(struct fts_test *tdata, bool allocate)
         fts_free(thr->scap_cb_hi_max);
         fts_free(thr->scap_cb_hov_min);
         fts_free(thr->scap_cb_hov_max);
-        fts_free(thr->scap_cb_hybrid_min);
-        fts_free(thr->scap_cb_hybrid_max);
-        fts_free(thr->scap_cb_sdt_min);
-        fts_free(thr->scap_cb_sdt_max);
-        fts_free(thr->scap_cb_normal_diff_min);
-        fts_free(thr->scap_cb_normal_diff_max);
         fts_free(thr->scap_cb_off_cf_min);
         fts_free(thr->scap_cb_off_cf_max);
         fts_free(thr->scap_cb_on_cf_min);
@@ -1880,19 +1827,6 @@ static int fts_test_malloc_free_mc_sc(struct fts_test *tdata, bool allocate)
 
         fts_free(thr->noise_min);
         fts_free(thr->noise_max);
-
-        fts_free(thr->scap_rawdata_hi_min2);
-        fts_free(thr->scap_rawdata_hi_max2);
-
-        fts_free(thr->scap_rawdata_hybrid_min);
-        fts_free(thr->scap_rawdata_hybrid_max);
-        fts_free(thr->scap_rawdata_sdt_min);
-        fts_free(thr->scap_rawdata_sdt_max);
-        fts_free(thr->scap_rawdata_normal_diff_min);
-        fts_free(thr->scap_rawdata_normal_diff_max);
-
-        fts_free(thr->initial_rawdata_min);
-        fts_free(thr->initial_rawdata_max);
     }
 
     return 0;
@@ -2145,7 +2079,6 @@ static int fts_test_init_basicinfo(struct fts_test *tdata)
     int test_count = 0;
 
     FTS_TEST_FUNC_ENTER();
-
     if ((tdata == NULL) || (tdata->func == NULL)) {
         FTS_TEST_SAVE_ERR("tdata/func is NULL\n");
         return -EINVAL;
@@ -2190,7 +2123,7 @@ static int fts_test_init_basicinfo(struct fts_test *tdata)
 
 init_err:
         if (ret < 0) {
-            fts_reset_proc_for_test(200);
+            fts_reset_proc(200);
             continue;
         } else
             break;
@@ -2207,7 +2140,7 @@ static int fts_test_main_init(void)
     struct fts_test *tdata = fts_ftest;
 
     FTS_TEST_FUNC_ENTER();
-    /* Init fts_test_data to 0 before test,  */
+    /* Init fts_test_data to 0 before test, */
     memset(&tdata->testdata, 0, sizeof(struct fts_test_data));
 
     /* get basic information: tx/rx num ... */
@@ -2268,10 +2201,10 @@ static int fts_test_main_exit(void)
 
     /*free test data buffer*/
     fts_free(tdata->buffer);
+
     FTS_TEST_FUNC_EXIT();
     return 0;
 }
-
 
 static void fts_free_test_memory(void)
 {
@@ -2312,7 +2245,6 @@ static int fts_test_start(void)
     } else {
         FTS_TEST_ERROR("test func/start_test func is null");
     }
-
     return testresult;
 }
 
@@ -2351,7 +2283,6 @@ static int fts_test_entry(char *ini_file_name)
         FTS_TEST_SAVE_INFO("\n\n=======Tp test failure.\n");
         fts_ftest->result = TEST_RESULT_FAIL;
     }
-
     ret = 0;
 test_err:
     fts_test_main_exit();
@@ -2359,27 +2290,44 @@ test_err:
     return ret;
 }
 
-static ssize_t fts_test_show(struct device *dev, struct device_attribute *attr, char *buf)
+/*
+static ssize_t fts_test_show(
+    struct device *dev, struct device_attribute *attr, char *buf)
 {
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
     struct input_dev *input_dev = ts_data->input_dev;
     ssize_t size = 0;
 
     mutex_lock(&input_dev->mutex);
-    if (fts_ftest->result == TEST_RESULT_INIT) {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp test %s.\n", "has not started");
-    } else if (fts_ftest->result == TEST_RESULT_IN_PROGRESS) {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp test %s.\n", "is in progress");
-    } else if (fts_ftest->result == TEST_RESULT_PASS) {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp test %s.\n", "succeeds");
-    } else {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp test %s.\n", "fails");
-    }
+    size += snprintf(buf + size, PAGE_SIZE, "FTS_INI_FILE_PATH:%s\n",
+            FTS_INI_FILE_PATH);
+    size += snprintf(buf + size, PAGE_SIZE, "FTS_CSV_FILE_NAME:%s\n",
+            FTS_CSV_FILE_NAME);
+    size += snprintf(buf + size, PAGE_SIZE, "FTS_TXT_FILE_NAME:%s\n",
+            FTS_TXT_FILE_NAME);
     mutex_unlock(&input_dev->mutex);
+
     return size;
+}*/
+
+static ssize_t fts_test_show(struct device *dev, struct device_attribute *attr,
+                             char *buf)
+{
+    if (!fts_ftest)
+        return -EINVAL;
+    if (TEST_RESULT_PASS == fts_ftest->result) {
+        FTS_TEST_INFO("PASS fts_ftest->result:%d", fts_ftest->result);
+        return snprintf(buf, 5, "PASS");
+    } else {
+        FTS_TEST_INFO("Fail fts_ftest->result:%d", fts_ftest->result);
+        return snprintf(buf, 5, "FAIL");
+    }
+    return -EPERM;
 }
 
-static ssize_t fts_test_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
+static ssize_t fts_test_store(
+    struct device *dev,
+    struct device_attribute *attr, const char *buf, size_t count)
 {
     int ret = 0;
     char fwname[FILE_NAME_LENGTH] = { 0 };
@@ -2468,32 +2416,28 @@ test_err:
     return ret;
 }
 
-static ssize_t fts_test_rawshift_fre_show(struct device *dev, struct device_attribute *attr, char *buf)
+static ssize_t fts_test_rawshift_fre_show(struct device *dev,
+        struct device_attribute *attr,
+        char *buf)
 {
-    struct fts_ts_data *ts_data = dev_get_drvdata(dev);
-    struct input_dev *input_dev = ts_data->input_dev;
-    ssize_t size = 0;
 
-    mutex_lock(&input_dev->mutex);
-    if (fts_ftest->result_rawshift_fre == TEST_RESULT_INIT) {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift fre test %s.\n", "has not started");
-    } else if (fts_ftest->result_rawshift_fre == TEST_RESULT_IN_PROGRESS) {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift fre test %s.\n", "is in progress");
-    } else if (fts_ftest->result_rawshift_fre == TEST_RESULT_PASS) {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift fre test %s.\n", "succeeds");
-    } else {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift fre test %s.\n", "fails");
-    }
+    if (!fts_ftest)
+        return -EINVAL;
 
-    mutex_unlock(&input_dev->mutex);
-    return size;
+    if (fts_ftest->result_rawshift_fre)
+        return snprintf(buf, 5, "PASS");
+    else
+        return snprintf(buf, 5, "FAIL");
+
+    return -EPERM;
 }
 
-static ssize_t fts_test_rawshift_fre_store(struct device *dev, struct device_attribute *attr, const char *buf,
-        size_t count)
+static ssize_t fts_test_rawshift_fre_store(struct device *dev,
+        struct device_attribute *attr,
+        const char *buf, size_t count)
 {
     int ret = 0;
-    char fwname[FILE_NAME_LENGTH] = { 0 };
+    char fwname[FILE_NAME_LENGTH] = {0};
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
     struct input_dev *input_dev = ts_data->input_dev;
 
@@ -2506,7 +2450,9 @@ static ssize_t fts_test_rawshift_fre_store(struct device *dev, struct device_att
         FTS_INFO("fw upgrade in process, no test");
         return 0;
     }
+
     mutex_lock(&input_dev->mutex);
+
     memset(fwname, 0, sizeof(fwname));
     snprintf(fwname, FILE_NAME_LENGTH, "%s", buf);
     fwname[count - 1] = '\0';
@@ -2525,8 +2471,8 @@ static ssize_t fts_test_rawshift_fre_store(struct device *dev, struct device_att
     }
 
     fts_esdcheck_switch(ts_data, ENABLE);
-    mutex_unlock(&input_dev->mutex);
     fts_irq_enable();
+    mutex_unlock(&input_dev->mutex);
 
     return count;
 }
@@ -2575,34 +2521,28 @@ test_err:
     return ret;
 }
 
-static ssize_t fts_test_rawshift_pic_black_show(struct device *dev, struct device_attribute *attr, char *buf)
+static ssize_t fts_test_rawshift_pic_black_show(struct device *dev,
+        struct device_attribute *attr,
+        char *buf)
 {
-    struct fts_ts_data *ts_data = dev_get_drvdata(dev);
-    struct input_dev *input_dev = ts_data->input_dev;
-    ssize_t size = 0;
 
-    mutex_lock(&input_dev->mutex);
+    if (!fts_ftest)
+        return -EINVAL;
 
-    if (fts_ftest->result_rawshift_pic_black == TEST_RESULT_INIT) {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift pic black test %s.\n", "has not started");
-    } else if (fts_ftest->result_rawshift_pic_black == TEST_RESULT_IN_PROGRESS) {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift pic black test %s.\n", "is in progress");
-    } else if (fts_ftest->result_rawshift_pic_black == TEST_RESULT_PASS) {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift pic black test %s.\n", "succeeds");
-    } else {
-        size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift pic black test %s.\n", "fails");
-    }
+    if (fts_ftest->result_rawshift_pic_black)
+        return snprintf(buf, 5, "PASS");
+    else
+        return snprintf(buf, 5, "FAIL");
 
-    mutex_unlock(&input_dev->mutex);
-    return size;
+    return -EPERM;
 }
 
-
-static ssize_t fts_test_rawshift_pic_black_store(struct device *dev, struct device_attribute *attr, const char *buf,
-        size_t count)
+static ssize_t fts_test_rawshift_pic_black_store(struct device *dev,
+        struct device_attribute *attr,
+        const char *buf, size_t count)
 {
     int ret = 0;
-    char fwname[FILE_NAME_LENGTH] = { 0 };
+    char fwname[FILE_NAME_LENGTH] = {0};
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
     struct input_dev *input_dev = ts_data->input_dev;
 
@@ -2615,6 +2555,7 @@ static ssize_t fts_test_rawshift_pic_black_store(struct device *dev, struct devi
         FTS_INFO("fw upgrade in process, no test");
         return 0;
     }
+
     mutex_lock(&input_dev->mutex);
     memset(fwname, 0, sizeof(fwname));
     snprintf(fwname, FILE_NAME_LENGTH, "%s", buf);
@@ -2635,6 +2576,7 @@ static ssize_t fts_test_rawshift_pic_black_store(struct device *dev, struct devi
     fts_esdcheck_switch(ts_data, ENABLE);
     fts_irq_enable();
     mutex_unlock(&input_dev->mutex);
+
     return count;
 }
 
@@ -2684,11 +2626,10 @@ static int fts_rawshift_pic_white_test_entry(char *ini_file_name)
             FTS_TEST_SAVE_INFO("\n\n=======Tp rawshift pic white test pass.\n");
             fts_ftest->result_rawshift_pic_white = TEST_RESULT_PASS;
         } else {
-            FTS_TEST_SAVE_INFO("\n\n=======Tp rawshift pic white test failure.\n");
+            FTS_TEST_SAVE_INFO(
+                "\n\n=======Tp rawshift pic white test failure.\n");
             fts_ftest->result_rawshift_pic_white = TEST_RESULT_FAIL;
         }
-
-        fts_ftest->result_rawshift_pic = TEST_RESULT_FAIL;
     }
 
     ret = 0;
@@ -2697,42 +2638,39 @@ test_err:
     return ret;
 }
 
-static ssize_t fts_test_rawshift_pic_white_show(struct device *dev, struct device_attribute *attr, char *buf)
+static ssize_t fts_test_rawshift_pic_white_show(struct device *dev,
+        struct device_attribute *attr,
+        char *buf)
 {
-    struct fts_ts_data *ts_data = dev_get_drvdata(dev);
-    struct input_dev *input_dev = ts_data->input_dev;
-    ssize_t size = 0;
+
+    if (!fts_ftest)
+        return -EINVAL;
+
     struct fts_test *tdata = fts_ftest;
 
-    mutex_lock(&input_dev->mutex);
-
-    if (tdata->csv_item_srawpic & 0x04) {
+    if (tdata->csv_item_srawpic == 0x04) {
         if (TEST_RESULT_PASS == fts_ftest->result_rawshift_pic) {
             FTS_TEST_SAVE_INFO("\n\n=======Tp rawshift pic test pass.\n");
         } else {
             FTS_TEST_SAVE_INFO("\n\n=======Tp rawshift pic test failure.\n");
         }
         tdata->csv_item_srawpic = 0;
-    } else {
-        if (fts_ftest->result_rawshift_pic_white == TEST_RESULT_INIT) {
-            size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift pic white test %s.\n", "has not started");
-        } else if (fts_ftest->result_rawshift_pic_white == TEST_RESULT_IN_PROGRESS) {
-            size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift pic white test %s.\n", "is in progress");
-        } else if (fts_ftest->result_rawshift_pic_white == TEST_RESULT_PASS) {
-            size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift pic white test %s.\n", "succeeds");
-        } else {
-            size += snprintf(buf + size, PAGE_SIZE, "=======Tp rawshift pic white test %s.\n", "fails");
-        }
     }
-    mutex_unlock(&input_dev->mutex);
-    return size;
+
+    if (fts_ftest->result_rawshift_pic_white)
+        return snprintf(buf, 5, "PASS");
+    else
+        return snprintf(buf, 5, "FAIL");
+
+    return -EPERM;
 }
 
-static ssize_t fts_test_rawshift_pic_white_store(struct device *dev, struct device_attribute *attr, const char *buf,
-        size_t count)
+static ssize_t fts_test_rawshift_pic_white_store(struct device *dev,
+        struct device_attribute *attr,
+        const char *buf, size_t count)
 {
     int ret = 0;
-    char fwname[FILE_NAME_LENGTH] = { 0 };
+    char fwname[FILE_NAME_LENGTH] = {0};
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
     struct input_dev *input_dev = ts_data->input_dev;
 
@@ -2745,7 +2683,9 @@ static ssize_t fts_test_rawshift_pic_white_store(struct device *dev, struct devi
         FTS_INFO("fw upgrade in process, no test");
         return 0;
     }
+
     mutex_lock(&input_dev->mutex);
+
     memset(fwname, 0, sizeof(fwname));
     snprintf(fwname, FILE_NAME_LENGTH, "%s", buf);
     fwname[count - 1] = '\0';
@@ -2758,7 +2698,6 @@ static ssize_t fts_test_rawshift_pic_white_store(struct device *dev, struct devi
         fts_rawshift_pic_white_test_entry(fwname);
     }
 
-
     ret = fts_enter_test_environment(0);
     if (ret < 0) {
         FTS_ERROR("enter normal environment fail");
@@ -2767,39 +2706,54 @@ static ssize_t fts_test_rawshift_pic_white_store(struct device *dev, struct devi
     fts_esdcheck_switch(ts_data, ENABLE);
     fts_irq_enable();
     mutex_unlock(&input_dev->mutex);
+
     return count;
 }
 
-/*  test from test.ini
-*    example:echo "***.ini" > fts_test
-*/
-static DEVICE_ATTR(fts_test, S_IRUGO | S_IWUSR, fts_test_show, fts_test_store);
-static DEVICE_ATTR(fts_test_rawshift_fre, S_IRUGO | S_IWUSR, fts_test_rawshift_fre_show, fts_test_rawshift_fre_store);
-static DEVICE_ATTR(fts_test_rawshift_pic_black, S_IRUGO | S_IWUSR, fts_test_rawshift_pic_black_show,
+/*    test from test.ini
+ *    example:echo "***.ini" > fts_test
+ *    example:echo "***.ini" > fts_test_rawshift_fre
+ *    example:echo "***.ini" > fts_test_rawshift_pic_black
+ *    example:echo "***.ini" > fts_test_rawshift_pic_black
+ */
+// static DEVICE_ATTR(fts_test, S_IRUGO | S_IWUSR, fts_test_show,
+// fts_test_store); static DEVICE_ATTR_RW(fts_test);
+
+static DEVICE_ATTR_RW(fts_test);
+static DEVICE_ATTR(fts_test_rawshift_fre, S_IRUGO | S_IWUSR,
+                   fts_test_rawshift_fre_show, fts_test_rawshift_fre_store);
+static DEVICE_ATTR(fts_test_rawshift_pic_black, S_IRUGO | S_IWUSR,
+                   fts_test_rawshift_pic_black_show,
                    fts_test_rawshift_pic_black_store);
-static DEVICE_ATTR(fts_test_rawshift_pic_white, S_IRUGO | S_IWUSR, fts_test_rawshift_pic_white_show,
+static DEVICE_ATTR(fts_test_rawshift_pic_white, S_IRUGO | S_IWUSR,
+                   fts_test_rawshift_pic_white_show,
                    fts_test_rawshift_pic_white_store);
 
 static struct attribute *fts_test_attributes[] = {
-    &dev_attr_fts_test.attr,
-    &dev_attr_fts_test_rawshift_fre.attr,
+    &dev_attr_fts_test.attr, &dev_attr_fts_test_rawshift_fre.attr,
     &dev_attr_fts_test_rawshift_pic_black.attr,
-    &dev_attr_fts_test_rawshift_pic_white.attr,
-    NULL
+    &dev_attr_fts_test_rawshift_pic_white.attr, NULL
 };
 
 static struct attribute_group fts_test_attribute_group = {
     .attrs = fts_test_attributes
 };
 
+static bool ic_self_test_flag = false;
+bool focal_get_ic_self_test_mode(void)
+{
+    FTS_DEBUG("enter ic_self_test_flag %d", ic_self_test_flag);
+    return ic_self_test_flag;
+}
+
 int fts_ic_self_test(char *type, int *result)
 {
-    int ret;
+    int ret = 0;
     int retval = SELFTEST_INVALID;
     struct fts_test *tdata = fts_ftest;
     struct fts_ts_data *ts_data = fts_data;
     struct input_dev *input_dev;
-    char *ini_file_name = "Conf_MultipleTest_aftersale.ini";
+    char *ini_file_name = "Conf_MultipleTest.ini";
 
     if (!ts_data || !tdata || !tdata->func) {
         FTS_ERROR("invalid params");
@@ -2814,7 +2768,8 @@ int fts_ic_self_test(char *type, int *result)
     input_dev = ts_data->input_dev;
     mutex_lock(&input_dev->mutex);
     fts_irq_disable();
-    fts_esdcheck_switch(ts_data, DISABLE);
+    ic_self_test_flag = true;
+    FTS_DEBUG("enter ic_self_test_flag %d", ic_self_test_flag);
     /* test initialize */
     ret = fts_test_main_init();
     if (ret < 0) {
@@ -2827,21 +2782,25 @@ int fts_ic_self_test(char *type, int *result)
         goto test_err;
     }
 
-    retval = fts_test_start();
-
-    if (retval == true)
-        retval = SELFTEST_PASS;
-    else
-        retval = SELFTEST_FAIL;
+    if (!strncmp(type, "short", 5) && tdata->func->short_test) {
+        retval = tdata->func->short_test();
+    } else if (!strncmp(type, "open", 4) && tdata->func->open_test) {
+        retval = tdata->func->open_test();
+    } else if (!strncmp(type, "i2c", 3)) {
+        retval = tdata->func->spi_test();
+    }
 
     fts_test_main_exit();
     fts_free_test_memory();
+    /*free item_data*/
+    tdata->func->free_item(tdata);
     enter_work_mode();
 
 test_err:
-    fts_esdcheck_switch(ts_data, ENABLE);
     fts_irq_enable();
     mutex_unlock(&input_dev->mutex);
+    ic_self_test_flag = false;
+    FTS_DEBUG("enter ic_self_test_flag %d", ic_self_test_flag);
 
     *result = retval;
     return 0;
@@ -2869,20 +2828,20 @@ int fts_ic_data_collect(char *buf, int *length)
     if (ts_data->suspended) {
         FTS_INFO("In suspend, no test, return now");
         ret = -EINVAL;
-        goto out_free;
+        goto out;
     }
 
     rawdata = vmalloc(PAGE_SIZE * 2);
     if (!rawdata) {
         ret = -ENOMEM;
-        goto out_free;
+        goto out;
     }
 
     memset(rawdata, 0, PAGE_SIZE * 2);
     differ_data = vmalloc(PAGE_SIZE * 2);
     if (!differ_data) {
         ret = -ENOMEM;
-        goto out_free;
+        goto out;
     }
 
     memset(differ_data, 0, PAGE_SIZE * 2);
@@ -2893,14 +2852,14 @@ int fts_ic_data_collect(char *buf, int *length)
     if (ret) {
         FTS_TEST_ERROR("write data auto cal fail\n");
         ret = -EFAULT;
-        goto out_unlock;
+        goto out;
     }
 
     ret = fts_test_init_basicinfo(tdata);
     if (ret < 0) {
         FTS_TEST_ERROR("test init basicinfo fail");
         ret = -EFAULT;
-        goto out_unlock;
+        goto out;
     }
 
     /*********************GET RAWDATA*********************/
@@ -2909,11 +2868,10 @@ int fts_ic_data_collect(char *buf, int *length)
         if (ret) {
             FTS_TEST_ERROR("get rawdata error");
             ret = -EFAULT;
-            goto out_unlock;
+            goto out;
         }
     }
 
-    FTS_TEST_INFO("tx num:%d,rx num:%d\n", tdata->node.tx_num, tdata->node.rx_num);
     cnt += snprintf(buf + cnt, buf_size - cnt, "\nRAW DATA\n");
     for (i = 0; (i < tdata->node.tx_num) && (i < TX_NUM_MAX); i++) {
         for (j = 0; (j < tdata->node.rx_num) && (j < RX_NUM_MAX); j++) {
@@ -2934,11 +2892,10 @@ int fts_ic_data_collect(char *buf, int *length)
     *length = cnt;
     ret = 0;
 
-out_unlock:
+out:
     enter_work_mode();
     fts_irq_enable();
     mutex_unlock(&input_dev->mutex);
-out_free:
     if (rawdata) {
         vfree(rawdata);
         rawdata = NULL;
@@ -3046,7 +3003,6 @@ static int fts_test_func_init(struct fts_ts_data *ts_data)
     fts_ftest->csv_file_buf = vmalloc(CSV_BUFFER_LEN);
     if (!fts_ftest->csv_file_buf) {
         FTS_TEST_ERROR("csv_file_buf malloc fail");
-        return -ENOMEM;
     }
     memset(fts_ftest->csv_file_buf, 0, CSV_BUFFER_LEN);
 
@@ -3055,7 +3011,6 @@ static int fts_test_func_init(struct fts_ts_data *ts_data)
     fts_ftest->ts_data = ts_data;
     return 0;
 }
-
 
 int fts_test_init(struct fts_ts_data *ts_data)
 {
@@ -3103,7 +3058,7 @@ int fts_test_exit(struct fts_ts_data *ts_data)
         tdata->csv_file_buf = NULL;
     }
 #endif
-    kfree(fts_ftest);
+    fts_free(fts_ftest);
     FTS_TEST_FUNC_EXIT();
     return 0;
 }

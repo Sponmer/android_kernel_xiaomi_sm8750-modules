@@ -51,8 +51,8 @@ config XIAOMI_TOUCH_GOODIX_9916K
 	depends on XIAOMI_TOUCH_EXTERNAL && SPI && I2C && m
 	default n
 
-config XIAOMI_TOUCH_FOCALTECH_3685G
-	tristate "External FocalTech 3685G touchscreen (miro)"
+config XIAOMI_TOUCH_FOCALTECH_3683
+	tristate "External FocalTech 3683 touchscreen (miro)"
 	depends on XIAOMI_TOUCH_EXTERNAL && SPI && m
 	default n
 

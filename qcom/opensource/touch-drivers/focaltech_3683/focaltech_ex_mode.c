@@ -16,88 +16,77 @@
  */
 
 /*****************************************************************************
-*
-* File Name: focaltech_ex_mode.c
-*
-* Author: Focaltech Driver Team
-*
-* Created: 2016-08-31
-*
-* Abstract:
-*
-* Reference:
-*
-*****************************************************************************/
+ *
+ * File Name: focaltech_ex_mode.c
+ *
+ * Author: Focaltech Driver Team
+ *
+ * Created: 2016-08-31
+ *
+ * Abstract:
+ *
+ * Reference:
+ *
+ *****************************************************************************/
 
 /*****************************************************************************
-* 1.Included header files
-*****************************************************************************/
+ * 1.Included header files
+ *****************************************************************************/
 #include "focaltech_core.h"
 
 /*****************************************************************************
-* 2.Private constant and macro definitions using #define
-*****************************************************************************/
+ * 2.Private constant and macro definitions using #define
+ *****************************************************************************/
 
 /*****************************************************************************
-* 3.Private enumerations, structures and unions using typedef
-*****************************************************************************/
+ * 3.Private enumerations, structures and unions using typedef
+ *****************************************************************************/
 enum _ex_mode {
     MODE_GLOVE = 0,
     MODE_COVER,
     MODE_CHARGER,
-    MODE_EARPHONE,
-    MODE_EDGEPALM
 };
 
 /*****************************************************************************
-* 4.Static variables
-*****************************************************************************/
+ * 4.Static variables
+ *****************************************************************************/
 
 /*****************************************************************************
-* 5.Global variable or extern global variabls/functions
-*****************************************************************************/
+ * 5.Global variable or extern global variabls/functions
+ *****************************************************************************/
 
 /*****************************************************************************
-* 6.Static function prototypes
-*******************************************************************************/
-static int fts_ex_mode_set_reg(u8 mode_regaddr, u8 mode_regval)
-{
-    int i = 0;
-    u8 val = 0xFF;
-
-    for (i = 0; i < FTS_MAX_RETRIES_WRITEREG; i++) {
-        fts_read_reg(mode_regaddr, &val);
-        if (val == mode_regval)
-            break;
-        fts_write_reg(mode_regaddr, mode_regval);
-        fts_msleep(1);
-    }
-
-    if (i >= FTS_MAX_RETRIES_WRITEREG) {
-        FTS_ERROR("set mode(%x) to %x failed,read val:%x", mode_regaddr, mode_regval, val);
-        return -EIO;
-    } else if (i > 0) {
-        FTS_INFO("set mode(%x) to %x successfully", mode_regaddr, mode_regval);
-    }
-    return 0;
-}
-
-static int fts_ex_mode_switch(enum _ex_mode mode, int value)
+ * 6.Static function prototypes
+ *******************************************************************************/
+extern struct fts_ts_data *fts_data;
+static int fts_ex_mode_switch(enum _ex_mode mode, u8 value)
 {
     int ret = 0;
+    u8 m_val = 0;
+
+    if (value)
+        m_val = 0x01;
+    else
+        m_val = 0x00;
 
     switch (mode) {
     case MODE_GLOVE:
-        ret = fts_ex_mode_set_reg(FTS_REG_GLOVE_MODE_EN, (value ? 0x01 : 0x00));
-        if (ret) FTS_ERROR("Set MODE_GLOVE to %d failed", value);
+        ret = fts_write_reg(FTS_REG_GLOVE_MODE_EN, m_val);
+        if (ret < 0) {
+            FTS_ERROR("MODE_GLOVE switch to %d fail", m_val);
+        }
         break;
     case MODE_COVER:
-        ret = fts_ex_mode_set_reg(FTS_REG_COVER_MODE_EN, (value ? 0x01 : 0x00));
-        if (ret) FTS_ERROR("Set MODE_COVER to %d failed", value);
+        ret = fts_write_reg(FTS_REG_COVER_MODE_EN, m_val);
+        if (ret < 0) {
+            FTS_ERROR("MODE_COVER switch to %d fail", m_val);
+        }
         break;
     case MODE_CHARGER:
-        ret = fts_ex_mode_set_reg(FTS_REG_CHARGER_MODE_EN, (value ? 0x01 : 0x00));
-        if (ret) FTS_ERROR("Set MODE_CHARGER to %d failed", value);
+        ret = fts_charger_on(fts_data, !!m_val);
+        if (ret < 0) {
+            FTS_ERROR("MODE_CHARGER switch to %d fail", m_val);
+        }
         break;
     default:
         FTS_ERROR("mode(%d) unsupport", mode);
@@ -112,16 +101,16 @@ static ssize_t fts_glove_mode_show(
     struct device *dev, struct device_attribute *attr, char *buf)
 {
     int count = 0;
-    u8 reg_addr = FTS_REG_GLOVE_MODE_EN;
-    u8 reg_val = 0;
+    u8 val = 0;
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
+    struct input_dev *input_dev = ts_data->input_dev;
 
-    mutex_lock(&ts_data->input_dev->mutex);
-    fts_read_reg(reg_addr, &reg_val);
+    mutex_lock(&input_dev->mutex);
+    fts_read_reg(FTS_REG_GLOVE_MODE_EN, &val);
     count = snprintf(buf + count, PAGE_SIZE, "Glove Mode:%s\n",
                      ts_data->glove_mode ? "On" : "Off");
-    count += snprintf(buf + count, PAGE_SIZE - count, "Glove Reg:0x%02x,val:%d\n", reg_addr, reg_val);
-    mutex_unlock(&ts_data->input_dev->mutex);
+    count += snprintf(buf + count, PAGE_SIZE, "Glove Reg(0xC0):%d\n", val);
+    mutex_unlock(&input_dev->mutex);
 
     return count;
 }
@@ -130,19 +119,28 @@ static ssize_t fts_glove_mode_store(
     struct device *dev,
     struct device_attribute *attr, const char *buf, size_t count)
 {
+    int ret = 0;
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
 
-    mutex_lock(&ts_data->input_dev->mutex);
     if (FTS_SYSFS_ECHO_ON(buf)) {
-        FTS_DEBUG("enter glove mode");
-        ts_data->glove_mode = ENABLE;
-        fts_ex_mode_switch(MODE_GLOVE, ENABLE);
+        if (!ts_data->glove_mode) {
+            FTS_DEBUG("enter glove mode");
+            ret = fts_ex_mode_switch(MODE_GLOVE, ENABLE);
+            if (ret >= 0) {
+                ts_data->glove_mode = ENABLE;
+            }
+        }
     } else if (FTS_SYSFS_ECHO_OFF(buf)) {
-        FTS_DEBUG("exit glove mode");
-        ts_data->glove_mode = DISABLE;
-        fts_ex_mode_switch(MODE_GLOVE, DISABLE);
+        if (ts_data->glove_mode) {
+            FTS_DEBUG("exit glove mode");
+            ret = fts_ex_mode_switch(MODE_GLOVE, DISABLE);
+            if (ret >= 0) {
+                ts_data->glove_mode = DISABLE;
+            }
+        }
     }
-    mutex_unlock(&ts_data->input_dev->mutex);
+
+    FTS_DEBUG("glove mode:%d", ts_data->glove_mode);
     return count;
 }
 
@@ -151,16 +149,16 @@ static ssize_t fts_cover_mode_show(
     struct device *dev, struct device_attribute *attr, char *buf)
 {
     int count = 0;
-    u8 reg_addr = FTS_REG_COVER_MODE_EN;
-    u8 reg_val = 0;
+    u8 val = 0;
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
+    struct input_dev *input_dev = ts_data->input_dev;
 
-    mutex_lock(&ts_data->input_dev->mutex);
-    fts_read_reg(reg_addr, &reg_val);
+    mutex_lock(&input_dev->mutex);
+    fts_read_reg(FTS_REG_COVER_MODE_EN, &val);
     count = snprintf(buf + count, PAGE_SIZE, "Cover Mode:%s\n",
                      ts_data->cover_mode ? "On" : "Off");
-    count += snprintf(buf + count, PAGE_SIZE, "Cover Reg:0x%02x,val:%d\n", reg_addr, reg_val);
-    mutex_unlock(&ts_data->input_dev->mutex);
+    count += snprintf(buf + count, PAGE_SIZE, "Cover Reg(0xC1):%d\n", val);
+    mutex_unlock(&input_dev->mutex);
 
     return count;
 }
@@ -169,19 +167,28 @@ static ssize_t fts_cover_mode_store(
     struct device *dev,
     struct device_attribute *attr, const char *buf, size_t count)
 {
+    int ret = 0;
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
 
-    mutex_lock(&ts_data->input_dev->mutex);
     if (FTS_SYSFS_ECHO_ON(buf)) {
-        FTS_DEBUG("enter cover mode");
-        ts_data->cover_mode = ENABLE;
-        fts_ex_mode_switch(MODE_COVER, ENABLE);
+        if (!ts_data->cover_mode) {
+            FTS_DEBUG("enter cover mode");
+            ret = fts_ex_mode_switch(MODE_COVER, ENABLE);
+            if (ret >= 0) {
+                ts_data->cover_mode = ENABLE;
+            }
+        }
     } else if (FTS_SYSFS_ECHO_OFF(buf)) {
-        FTS_DEBUG("exit cover mode");
-        ts_data->cover_mode = DISABLE;
-        fts_ex_mode_switch(MODE_COVER, DISABLE);
+        if (ts_data->cover_mode) {
+            FTS_DEBUG("exit cover mode");
+            ret = fts_ex_mode_switch(MODE_COVER, DISABLE);
+            if (ret >= 0) {
+                ts_data->cover_mode = DISABLE;
+            }
+        }
     }
-    mutex_unlock(&ts_data->input_dev->mutex);
+
+    FTS_DEBUG("cover mode:%d", ts_data->cover_mode);
     return count;
 }
 
@@ -189,16 +196,16 @@ static ssize_t fts_charger_mode_show(
     struct device *dev, struct device_attribute *attr, char *buf)
 {
     int count = 0;
-    u8 reg_addr = FTS_REG_CHARGER_MODE_EN;
-    u8 reg_val = 0;
+    u8 val = 0;
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
+    struct input_dev *input_dev = ts_data->input_dev;
 
-    mutex_lock(&ts_data->input_dev->mutex);
-    fts_read_reg(reg_addr, &reg_val);
+    mutex_lock(&input_dev->mutex);
+    fts_read_reg(FTS_REG_CHARGER_MODE_EN, &val);
     count = snprintf(buf + count, PAGE_SIZE, "Charger Mode:%s\n",
                      ts_data->charger_mode ? "On" : "Off");
-    count += snprintf(buf + count, PAGE_SIZE, "Charger Reg:0x%02x,val:%d\n", reg_addr, reg_val);
-    mutex_unlock(&ts_data->input_dev->mutex);
+    count += snprintf(buf + count, PAGE_SIZE, "Charger Reg(0x8B):%d\n", val);
+    mutex_unlock(&input_dev->mutex);
 
     return count;
 }
@@ -207,32 +214,40 @@ static ssize_t fts_charger_mode_store(
     struct device *dev,
     struct device_attribute *attr, const char *buf, size_t count)
 {
+    int ret = 0;
     struct fts_ts_data *ts_data = dev_get_drvdata(dev);
 
-    mutex_lock(&ts_data->input_dev->mutex);
     if (FTS_SYSFS_ECHO_ON(buf)) {
-        FTS_DEBUG("enter charger mode");
-        ts_data->charger_mode = ENABLE;
-        fts_ex_mode_switch(MODE_CHARGER, ENABLE);
+        if (!ts_data->charger_mode) {
+            FTS_DEBUG("enter charger mode");
+            ret = fts_ex_mode_switch(MODE_CHARGER, ENABLE);
+            if (ret >= 0) {
+                ts_data->charger_mode = ENABLE;
+            }
+        }
     } else if (FTS_SYSFS_ECHO_OFF(buf)) {
-        FTS_DEBUG("exit charger mode");
-        ts_data->charger_mode = DISABLE;
-        fts_ex_mode_switch(MODE_CHARGER, DISABLE);
+        if (ts_data->charger_mode) {
+            FTS_DEBUG("exit charger mode");
+            ret = fts_ex_mode_switch(MODE_CHARGER, DISABLE);
+            if (ret >= 0) {
+                ts_data->charger_mode = DISABLE;
+            }
+        }
     }
-    mutex_unlock(&ts_data->input_dev->mutex);
+
+    FTS_DEBUG("charger mode:%d", ts_data->glove_mode);
     return count;
 }
-
-
 
 
 /* read and write charger mode
  * read example: cat fts_glove_mode        ---read  glove mode
  * write example:echo 1 > fts_glove_mode   ---write glove mode to 01
  */
-static DEVICE_ATTR(fts_glove_mode, S_IRUGO | S_IWUSR, fts_glove_mode_show, fts_glove_mode_store);
-static DEVICE_ATTR(fts_cover_mode, S_IRUGO | S_IWUSR, fts_cover_mode_show, fts_cover_mode_store);
-static DEVICE_ATTR(fts_charger_mode, S_IRUGO | S_IWUSR, fts_charger_mode_show, fts_charger_mode_store);
+
+static DEVICE_ATTR_RW(fts_glove_mode);
+static DEVICE_ATTR_RW(fts_cover_mode);
+static DEVICE_ATTR_RW(fts_charger_mode);
 
 static struct attribute *fts_touch_mode_attrs[] = {
     &dev_attr_fts_glove_mode.attr,
@@ -247,7 +262,6 @@ static struct attribute_group fts_touch_mode_group = {
 
 int fts_ex_mode_recovery(struct fts_ts_data *ts_data)
 {
-    mutex_lock(&ts_data->input_dev->mutex);
     if (ts_data->glove_mode) {
         fts_ex_mode_switch(MODE_GLOVE, ENABLE);
     }
@@ -259,7 +273,6 @@ int fts_ex_mode_recovery(struct fts_ts_data *ts_data)
     if (ts_data->charger_mode) {
         fts_ex_mode_switch(MODE_CHARGER, ENABLE);
     }
-    mutex_unlock(&ts_data->input_dev->mutex);
 
     return 0;
 }
@@ -277,9 +290,9 @@ int fts_ex_mode_init(struct fts_ts_data *ts_data)
         FTS_ERROR("create sysfs(ex_mode) fail");
         sysfs_remove_group(&ts_data->dev->kobj, &fts_touch_mode_group);
         return ret;
-    } else {
-        FTS_DEBUG("create sysfs(ex_mode) successfully");
     }
+
+    FTS_DEBUG("create sysfs(ex_mode) successfully");
 
     return 0;
 }

@@ -1,33 +1,33 @@
 /************************************************************************
-* Copyright (c) 2012-2020, Focaltech Systems (R), All Rights Reserved.
-*
-* File Name: focaltech_test_ini.h
-*
-* Author: Focaltech Driver Team
-*
-* Created: 2016-08-01
-*
-* Abstract: parsing function of INI file
-*
-************************************************************************/
+ * Copyright (c) 2012-2020, Focaltech Systems (R)��All Rights Reserved.
+ *
+ * File Name: focaltech_test_ini.h
+ *
+ * Author: Focaltech Driver Team
+ *
+ * Created: 2016-08-01
+ *
+ * Abstract: parsing function of INI file
+ *
+ ************************************************************************/
 #ifndef _INI_H
 #define _INI_H
 /*****************************************************************************
-* Private constant and macro definitions using #define
-*****************************************************************************/
-#define MAX_KEYWORD_NUM                         (1000)
-#define MAX_KEYWORD_NAME_LEN                    (50)
-#define MAX_KEYWORD_VALUE_LEN                   (512)
-#define MAX_KEYWORD_VALUE_ONE_LEN               (16)
-#define MAX_INI_LINE_LEN        (MAX_KEYWORD_NAME_LEN + MAX_KEYWORD_VALUE_LEN)
-#define MAX_INI_SECTION_NUM                     (20)
-#define MAX_IC_NAME_LEN                         (32)
-#define MAX_TEST_ITEM                           (20)
-#define IC_CODE_OFFSET                          (16)
+ * Private constant and macro definitions using #define
+ *****************************************************************************/
+#define MAX_KEYWORD_NUM                 (1000)
+#define MAX_KEYWORD_NAME_LEN            (50)
+#define MAX_KEYWORD_VALUE_LEN           (512)
+#define MAX_KEYWORD_VALUE_ONE_LEN       (16)
+#define MAX_INI_LINE_LEN                (MAX_KEYWORD_NAME_LEN + MAX_KEYWORD_VALUE_LEN)
+#define MAX_INI_SECTION_NUM             (20)
+#define MAX_IC_NAME_LEN                 (32)
+#define MAX_TEST_ITEM                   (20)
+#define IC_CODE_OFFSET                  (16)
 
 /*****************************************************************************
-* enumerations, structures and unions
-*****************************************************************************/
+ * enumerations, structures and unions
+ *****************************************************************************/
 struct ini_ic_type {
     char ic_name[MAX_IC_NAME_LEN];
     u32 ic_type;
@@ -35,7 +35,7 @@ struct ini_ic_type {
 
 enum line_type {
     LINE_SECTION = 1,
-    LINE_KEYWORD = 2 ,
+    LINE_KEYWORD = 2,
     LINE_OTHER = 3,
 };
 
@@ -62,7 +62,7 @@ struct ini_data {
     u32 ic_code;
 };
 
-#define TEST_ITEM_INCELL            { \
+#define TEST_ITEM_INCELL { \
     "SHORT_CIRCUIT_TEST", \
     "OPEN_TEST", \
     "CB_TEST", \
@@ -72,7 +72,7 @@ struct ini_data {
     "MUX_OPEN_TEST", \
 }
 
-#define BASIC_THRESHOLD_INCELL      { \
+#define BASIC_THRESHOLD_INCELL { \
     "ShortCircuit_ResMin", "ShortCircuit_VkResMin", \
     "OpenTest_CBMin", "OpenTest_Check_K1", "OpenTest_K1Threshold", "OpenTest_Check_K2", "OpenTest_K2Threshold", \
     "CBTest_Min", "CBTest_Max", \
@@ -84,7 +84,7 @@ struct ini_data {
 }
 
 
-#define TEST_ITEM_MC_SC             { \
+#define TEST_ITEM_MC_SC { \
     "RAWDATA_TEST", \
     "UNIFORMITY_TEST", \
     "SCAP_CB_TEST", \
@@ -97,35 +97,34 @@ struct ini_data {
     "RAWSHIFT_TEST", \
     "AUXILIARY_FRE_NOISE_TEST", \
     "JUMP_FRE_NOISE_TEST", \
-    "INITIAL_RAWDATA_TEST", \
 }
 
-#define BASIC_THRESHOLD_MC_SC       { \
-    "RawDataTest_Fre", "RawDataTest_High_Min", "RawDataTest_High_Max", "RawDataTest_HighFreq", \
+#define BASIC_THRESHOLD_MC_SC { \
+    "RawDataTest_High_Min", "RawDataTest_High_Max", "RawDataTest_HighFreq", \
     "RawDataTest_Low_Min", "RawDataTest_Low_Max", "RawDataTest_LowFreq", \
-    "UniformityTest_Fre", "UniformityTest_Check_Tx", "UniformityTest_Check_Rx","UniformityTest_Check_MinMax", \
+    "UniformityTest_Check_Tx", "UniformityTest_Check_Rx", "UniformityTest_Check_MinMax", \
     "UniformityTest_Tx_Hole", "UniformityTest_Rx_Hole", "UniformityTest_MinMax_Hole", \
     "SCapCbTest_OFF_Min", "SCapCbTest_OFF_Max", "ScapCBTest_SetWaterproof_OFF", \
     "SCapCbTest_ON_Min", "SCapCbTest_ON_Max", "ScapCBTest_SetWaterproof_ON", \
     "SCapRawDataTest_OFF_Min", "SCapRawDataTest_OFF_Max", "SCapRawDataTest_SetWaterproof_OFF", \
     "SCapRawDataTest_ON_Min", "SCapRawDataTest_ON_Max", "SCapRawDataTest_SetWaterproof_ON", \
     "WeakShortTest_CG", "WeakShortTest_CC", \
-    "PanelDifferTest_Fre", "PanelDifferTest_Min", "PanelDifferTest_Max", \
+    "PanelDifferTest_Min", "PanelDifferTest_Max", \
     "SCapCbTest_High_Min", "SCapCbTest_High_Max", "ScapCBTest_SetHighSensitivity", \
     "SCapRawDataTest_High_Min", "SCapRawDataTest_High_Max", "SCapRawDataTest_SetHighSensitivity", \
     "SCapCbTest_Hov_Min", "SCapCbTest_Hov_Max", "ScapCBTest_SetHov", \
     "SCapRawDataTest_Hov_Min", "SCapRawDataTest_Hov_Max", "SCapRawDataTest_SetHov", \
-    "Set_Frequency", "NoiseTest_Max", "NoiseTest_Frames", "NoiseTest_FwNoiseMode", "Polling_Frequency", \
+    "NoiseTest_Max", "NoiseTest_Frames", "NoiseTest_FwNoiseMode", "Polling_Frequency", \
 }
 
-#define TEST_ITEM_SC                { \
+#define TEST_ITEM_SC { \
     "RAWDATA_TEST", \
     "CB_TEST", \
     "DELTA_CB_TEST", \
     "WEAK_SHORT_TEST", \
 }
 
-#define BASIC_THRESHOLD_SC          { \
+#define BASIC_THRESHOLD_SC { \
     "RawDataTest_Min", "RawDataTest_Max", \
     "CbTest_Min", "CbTest_Max", \
     "DeltaCbTest_Base", "DeltaCbTest_Differ_Max", \
@@ -138,8 +137,8 @@ struct ini_data {
 }
 
 /*****************************************************************************
-* Global variable or extern global variabls/functions
-*****************************************************************************/
+ * Global variable or extern global variabls/functions
+ *****************************************************************************/
 int fts_test_get_testparam_from_ini(char *config_name);
 int get_keyword_value(char *section, char *name, int *value);
 
