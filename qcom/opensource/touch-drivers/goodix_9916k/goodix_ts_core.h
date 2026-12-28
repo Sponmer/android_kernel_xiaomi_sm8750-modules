@@ -55,9 +55,14 @@
 #define GOODIX_RETRY_5					5
 #define GOODIX_RETRY_10					10
 
+#ifdef GOODIX_9916K_PROJECT_ANNIBALE
+#define TS_DEFAULT_FIRMWARE			"goodix_firmware_annibale.bin"
+#define TS_DEFAULT_CFG_BIN 			"goodix_cfg_group_annibale.bin"
+#else
 #define TS_DEFAULT_FIRMWARE			"goodix_firmware_warsaw.bin"
-#define TS_DEFAULT_FIRMWARE_1			"goodix_firmware_1.bin"
 #define TS_DEFAULT_CFG_BIN 			"goodix_cfg_group_warsaw.bin"
+#endif
+#define TS_DEFAULT_FIRMWARE_1			"goodix_firmware_1.bin"
 #define TS_DEFAULT_CFG_BIN_1 			"goodix_cfg_group_1.bin"
 
 #ifdef CONFIG_TOUCH_FACTORY_BUILD

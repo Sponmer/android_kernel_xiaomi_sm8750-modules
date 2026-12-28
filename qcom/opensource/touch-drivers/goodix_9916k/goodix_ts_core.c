@@ -41,8 +41,12 @@
 #define PINCTRL_STATE_SUSPEND		"pmx_ts_suspend"
 #define PINCTRL_STATE_BOOT			"pmx_ts_boot"
 
-/* default from warsaw-w-oss; per-device override via goodix,htc-project-cfg-name */
+/* Per-device defaults; can be overridden via goodix,htc-project-cfg-name */
+#ifdef GOODIX_9916K_PROJECT_ANNIBALE
+#define HTC_PROJECT_CFG_NAME		"annibale_gtp_thp_config.ini"
+#else
 #define HTC_PROJECT_CFG_NAME		"warsaw_gtp_thp_config.ini"
+#endif
 
 #ifdef CONFIG_TOUCH_BOOST
 #define EVENT_INPUT 0x1
@@ -1439,8 +1443,8 @@ static int goodix_parse_dt(struct device_node *node,
 	r = of_property_read_string(node, "goodix,htc-project-cfg-name", &name_tmp);
 	if (!r) {
 		ts_info("htc project cfg name from dt: %s", name_tmp);
-		strncpy(board_data->htc_project_cfg_name, name_tmp,
-			sizeof(board_data->htc_project_cfg_name) - 1);
+		strscpy(board_data->htc_project_cfg_name, name_tmp,
+			sizeof(board_data->htc_project_cfg_name));
 	}
 	r = of_property_count_u32_elems(node, "goodix,touch-expert-array");
 	if (r == GAME_ARRAY_LEN * GAME_ARRAY_SIZE) {
@@ -4254,11 +4258,13 @@ upgrade:
 	hardware_param.raw_data_page_size = 5;
 	hardware_param.raw_data_buf_size = 5;
 	hardware_param.temp_change_value = 2;
-	memset(hardware_param.config_file_name, 0, 64);
+	memset(hardware_param.config_file_name, 0, sizeof(hardware_param.config_file_name));
 	if (ts_bdata->htc_project_cfg_name[0])
-		strncpy(hardware_param.config_file_name, ts_bdata->htc_project_cfg_name, 63);
+		strscpy(hardware_param.config_file_name, ts_bdata->htc_project_cfg_name,
+			sizeof(hardware_param.config_file_name));
 	else
-		strncpy(hardware_param.config_file_name, HTC_PROJECT_CFG_NAME, 63);
+		strscpy(hardware_param.config_file_name, HTC_PROJECT_CFG_NAME,
+			sizeof(hardware_param.config_file_name));
 	memset(hardware_param.driver_version, 0, 64);
 	memcpy(hardware_param.driver_version, GOODIX_DRIVER_VERSION, strlen(GOODIX_DRIVER_VERSION));
 	goodix_lockdown_info_read(hardware_param.lockdown_info);
@@ -4279,9 +4285,7 @@ upgrade:
 #ifdef TOUCH_THP_SUPPORT
 	ts_info("enable thp");
 	hardware_operation.enable_touch_raw = goodix_htc_enable;
-	/* uwu: default to coordinate mode when THP HAL is unavailable;
-	 * enable_touch_raw=1 makes the driver discard coordinate packets. */
-	goodix_core_data->enable_touch_raw = 0;
+	goodix_core_data->enable_touch_raw = 1;
 #ifdef TOUCH_DUMP_TIC_SUPPORT
 	goodix_core_data->dump_type = DUMP_OFF;
 #endif //TOUCH_DUMP_TIC_SUPPORT
