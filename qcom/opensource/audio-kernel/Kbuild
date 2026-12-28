@@ -4,6 +4,9 @@ ifeq ($(CONFIG_ARCH_SUN), y)
 endif
 
 obj-y := dsp/ ipc/ soc/ asoc/ asoc/codecs/ asoc/codecs/lpass-cdc/ asoc/codecs/bolero/ asoc/codecs/wcd939x/ asoc/codecs/wsa884x/ asoc/codecs/wcd938x/ asoc/codecs/wsa883x/ asoc/codecs/wcd937x/ asoc/codecs/wcd9378/ asoc/codecs/qmp1000/ asoc/codecs/tfa986x/ asoc/codecs/cs35l43/
+obj-$(CONFIG_TARGET_PRODUCT_ANNIBALE) += asoc/codecs/sia91xx/
+obj-$(CONFIG_TARGET_PRODUCT_PIANO) += asoc/codecs/fs19xx/
+obj-$(CONFIG_TARGET_PRODUCT_XUANYUAN) += asoc/codecs/tas25xx/
 
 # Match the external configuration for the optional SDCA helper declarations.
 ifneq ($(filter y m,$(CONFIG_SND_SOC_SDCA_REGISTERS)),)
@@ -11,4 +14,11 @@ subdir-ccflags-y += -DCONFIG_SND_SOC_SDCA_REGISTERS_MODULE=1
 endif
 
 # Device configuration for the legacy Make/Android external module build.
+subdir-ccflags-$(CONFIG_TARGET_PRODUCT_ANNIBALE) += -DCONFIG_TARGET_PRODUCT_ANNIBALE=1 -DCONFIG_SND_SOC_SIA91XX=1
+subdir-ccflags-$(CONFIG_TARGET_PRODUCT_BIXI) += -DCONFIG_TARGET_PRODUCT_BIXI=1
+subdir-ccflags-$(CONFIG_TARGET_PRODUCT_DADA) += -DCONFIG_TARGET_PRODUCT_DADA=1
 subdir-ccflags-$(CONFIG_TARGET_PRODUCT_HAOTIAN) += -DCONFIG_TARGET_PRODUCT_HAOTIAN=1
+subdir-ccflags-$(CONFIG_TARGET_PRODUCT_MIRO) += -DCONFIG_TARGET_PRODUCT_MIRO=1
+subdir-ccflags-$(CONFIG_TARGET_PRODUCT_PIANO) += -DCONFIG_TARGET_PRODUCT_PIANO=1 -DCONFIG_SND_SOC_FS19XX=1
+subdir-ccflags-$(CONFIG_TARGET_PRODUCT_WARSAW) += -DCONFIG_TARGET_PRODUCT_WARSAW=1
+subdir-ccflags-$(CONFIG_TARGET_PRODUCT_XUANYUAN) += -DCONFIG_TARGET_PRODUCT_XUANYUAN=1 -DCONFIG_SND_SOC_TAS25XX=1

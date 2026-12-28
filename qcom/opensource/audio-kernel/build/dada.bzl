@@ -5,7 +5,10 @@ load(":audio_modules.bzl", "audio_modules")
 load(":build/sun.bzl", "arch_config_options", "arch_modules")
 load(":module_mgr.bzl", "define_target_modules")
 
-device_modules = []
+device_modules = [
+    # keep sorted
+    "cs35l43_dlkm",
+]
 
 device_config_options = [
     # keep sorted

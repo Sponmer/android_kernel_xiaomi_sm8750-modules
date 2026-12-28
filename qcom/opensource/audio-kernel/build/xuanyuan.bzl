@@ -7,6 +7,7 @@ load(":module_mgr.bzl", "define_target_modules")
 
 device_modules = [
     # keep sorted
+    "cs35l43_dlkm",
     "tas25xx_dlkm",
 ]
 
