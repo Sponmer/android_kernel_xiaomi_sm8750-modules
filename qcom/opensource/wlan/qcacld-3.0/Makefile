@@ -33,7 +33,11 @@ LOCAL_DEV_NAME := $(patsubst .%,%,\
 	$(lastword $(strip $(subst /, ,$(M)))))
 
 ifneq ($(filter qcacld-3.0,$(LOCAL_DEV_NAME)),)
+ifneq ($(filter annibale warsaw,$(TARGET_PRODUCT)),)
+WLAN_VARIANT := kiwi_v2
+else
 WLAN_VARIANT := peach_v2
+endif
 WLAN_MODULE_ROOT := $(M)
 else
 WLAN_VARIANT := $(LOCAL_DEV_NAME)
